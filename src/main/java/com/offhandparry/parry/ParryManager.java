@@ -1,0 +1,1021 @@
+package com.offhandparry.parry;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+import com.offhandparry.OffhandParry;
+import com.offhandparry.arm.ArmType;
+import com.offhandparry.compat.StyleMeterCompat;
+import com.nethermaysquake.config.NetherMaySquakeConfig;
+import com.offhandparry.net.ArmSelectPayload;
+import com.offhandparry.net.KnuckleBlastPayload;
+import com.offhandparry.net.ParryHitPayload;
+
+import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.item.PrimedTnt;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
+
+import org.joml.Vector3f;
+
+/**
+ * Server-side parry state. A parry is a short active window; if an attack lands on the player
+ * during that window it is turned aside. Pressing the key is also a punch: it hits whatever is in
+ * front for the arm's damage, shoves primed TNT away and boosts the player's own projectiles. The
+ * offhand is thrown out in front of the player for the duration - no item is needed in it. Parried
+ * projectiles are sent back at whoever fired them.
+ *
+ * <p>Each arm keeps its own cooldown, so punching with the other arm is how the delay between
+ * presses is cancelled.</p>
+ */
+public final class ParryManager {
+	/** How long a parry stays active after pressing the key (0.7s). */
+	public static final int WINDOW_TICKS = 14;
+	/** Hit-stop length, in server ticks (0.5s), when parrying in singleplayer. */
+	private static final int FREEZE_TICKS = 10;
+	/** Speed range for a reflected projectile, in blocks per tick. */
+	private static final double MIN_REFLECT_SPEED = 1.6D;
+	private static final double MAX_REFLECT_SPEED = 3.5D;
+	/** Health restored by a successful parry, in health points (20 HP = 10 hearts). */
+	private static final float PARRY_HEAL = 20.0F;
+	/** How far in front of the eyes the punch reaches, in blocks. */
+	private static final double PUNCH_REACH = 2.6D;
+	/** How close primed TNT must be to be caught by the swing. */
+	private static final double SWING_REACH = 4.5D;
+	/** Own shots are boosted to at least this speed, so a slow arrow actually speeds up. */
+	private static final double MIN_BOOST_SPEED = 4.0D;
+	private static final double MAX_BOOST_SPEED = 8.0D;
+	private static final double BOOST_MULTIPLIER = 1.8D;
+	/** Own shots older than this (5s) are forgotten rather than boosted. */
+	private static final int SHOT_MEMORY_TICKS = 100;
+	/** Minimum fuse a parried TNT is left with, so it actually flies instead of popping in place. */
+	private static final int MIN_PARRY_FUSE = 20;
+	/** A parried TNT blast and a boosted projectile both hit 1.5x as hard. */
+	private static final float BOOSTED_DAMAGE_MULTIPLIER = 1.5F;
+	/** Radius of the blast a boosted projectile leaves on impact. Blocks are never damaged. */
+	private static final float BOOST_EXPLOSION_POWER = 1.4F;
+	/** How long a parried TNT / boosted shot is remembered for the damage bonus. */
+	private static final int BOOST_MEMORY_TICKS = 400;
+	/** The shockwave only goes off if the punch button is still held this long after the punch (0.7s). */
+	private static final int KNUCKLE_HOLD_TICKS = 14;
+	/** The reload starts 0.5s after the shockwave. */
+	private static final int RELOAD_DELAY_TICKS = 10;
+	private static final int RELOAD_CUE_DELAY_TICKS = KNUCKLE_HOLD_TICKS + RELOAD_DELAY_TICKS;
+	private static final double SHOCKWAVE_RADIUS = 3.0D;
+	/** Health points the shockwave takes off (1.5 HP). The player it belongs to is never hit. */
+	private static final float SHOCKWAVE_DAMAGE = 1.5F;
+	/** Only a nudge: the shockwave is meant to stagger, not launch. */
+	private static final double SHOCKWAVE_KNOCKBACK = 0.25D;
+
+	private static final Vector3f PARRY_GOLD = new Vector3f(1.0F, 0.86F, 0.18F);
+	private static final DustParticleOptions PARRY_SPARK = new DustParticleOptions(PARRY_GOLD, 1.2F);
+	private static final DustParticleOptions SWING_SPARK = new DustParticleOptions(PARRY_GOLD, 0.7F);
+
+	private static final Map<UUID, ParryState> STATES = new HashMap<>();
+	/** Per-arm cooldown end, indexed by {@link ArmType#ordinal()}. */
+	private static final Map<UUID, long[]> COOLDOWNS = new HashMap<>();
+	/**
+	 * Players whose knuckleblaster button is still down. One press throws one fist, and its cooldown
+	 * is only started when the button comes back up.
+	 */
+	private static final Set<UUID> KNUCKLE_HELD = new HashSet<>();
+	/** The arm each player has out, so other clients can paint it. */
+	private static final Map<UUID, ArmType> SELECTED = new HashMap<>();
+	/** Projectiles that have been parried but are turned around after the current tick. */
+	private static final Map<Integer, Deflected> DEFLECTED = new HashMap<>();
+	/** The last projectile each player fired, waiting to be boosted by a parry. */
+	private static final Map<UUID, LastShot> LAST_SHOT = new HashMap<>();
+	/** Primed TNT sent flying by a parry, so its blast can be scaled up. */
+	private static final Map<Integer, Long> PARRIED_TNT = new HashMap<>();
+	/** Projectiles boosted by a parry: they explode on impact and hit 1.5x as hard. */
+	private static final Map<Integer, Projectile> BOOSTED_PROJECTILES = new HashMap<>();
+	/**
+	 * Knuckleblaster blasts still waiting on a held punch button. A list, not one per player: the arm
+	 * comes back in 0.6s while the blast lands at 0.7s, so a second press can arrive first and used
+	 * to cancel the blast it overlaps.
+	 */
+	private static final List<PendingBlast> PENDING_BLASTS = new ArrayList<>();
+	/** Sounds scheduled for a later tick, such as the reload after a punch. */
+	private static final List<Cue> CUES = new ArrayList<>();
+	private static long tick;
+	/** Guard so a parried attacker's own parry cannot bounce the damage back and forth. */
+	private static boolean resolvingMelee;
+	/** Server whose world is frozen for the parry hit-stop, if any. */
+	private static MinecraftServer frozenServer;
+	private static int freezeTicks;
+
+	private ParryManager() {
+	}
+
+	public static void requestParry(ServerPlayer player, ArmType arm) {
+		ParryState state = STATES.computeIfAbsent(player.getUUID(), uuid -> new ParryState());
+		long[] cooldowns = COOLDOWNS.computeIfAbsent(player.getUUID(),
+				uuid -> new long[ArmType.values().length]);
+		dropStaleWindow(state, cooldowns);
+
+		if (tick < cooldowns[arm.ordinal()]) {
+			return;
+		}
+
+		// The knuckleblaster stays out until its button is let go: holding it is one punch, never a
+		// stream of them.
+		if (arm.knuckleblaster() && !KNUCKLE_HELD.add(player.getUUID())) {
+			return;
+		}
+
+		// Each arm cools down on its own, which is what lets the other arm punch instead. The
+		// knuckleblaster waits for its button, so its clock is started in releaseKnuckle.
+		if (!arm.knuckleblaster()) {
+			cooldowns[arm.ordinal()] = tick + arm.cooldownTicks();
+		}
+
+		// The knuckleblaster only parries when the config asks it to. When it does not, its punch
+		// leaves whatever window the feedbacker opened alone instead of closing it.
+		if (canParryWith(arm)) {
+			state.activeUntil = tick + WINDOW_TICKS;
+		}
+
+		select(player, arm);
+
+		ServerLevel level = (ServerLevel) player.level();
+		Vec3 look = player.getViewVector(1.0F);
+
+		// Throw the offhand out in front of the player; the client plays the punch clip.
+		player.swing(InteractionHand.OFF_HAND, true);
+		level.sendParticles(ParticleTypes.SWEEP_ATTACK,
+				player.getX() + look.x * 0.8, player.getY() + 1.1, player.getZ() + look.z * 0.8,
+				1, 0.0, 0.0, 0.0, 0.0);
+		level.sendParticles(SWING_SPARK,
+				player.getX() + look.x * 0.6, player.getY() + 1.0, player.getZ() + look.z * 0.6,
+				3, 0.1, 0.1, 0.1, 0.0);
+
+		// The same swing is a punch, and can send TNT and your own shots on their way.
+		boolean connected = punch(player, look, arm, state);
+
+		if (arm.knuckleblaster()) {
+			// Its own heavy swoosh. The blast waits on the button: keep it down and it goes off, tap
+			// and it never does. The reload clank lands with the blast.
+			level.playSound(null, player.getX(), player.getY(), player.getZ(),
+					OffhandParry.KNUCKLE_PUNCH.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
+			PENDING_BLASTS.add(new PendingBlast(player, tick + KNUCKLE_HOLD_TICKS));
+			CUES.add(new Cue(player, tick + RELOAD_CUE_DELAY_TICKS, OffhandParry.KNUCKLE_RELOAD.get()));
+		} else if (!connected) {
+			level.playSound(null, player.getX(), player.getY(), player.getZ(),
+					OffhandParry.PUNCH_SOUND.get(), SoundSource.PLAYERS, 0.8F,
+					0.95F + player.getRandom().nextFloat() * 0.1F);
+		}
+
+		// Only the feedbacker turns things onward; the knuckleblaster spends its swing on the blast.
+		if (!arm.knuckleblaster()) {
+			boostPrimedTnt(level, player, look);
+			boostLastShot(level, player, look);
+		}
+	}
+
+	/** The arm a player has out, and telling everyone who can see them about it. */
+	public static void select(ServerPlayer player, ArmType arm) {
+		if (SELECTED.put(player.getUUID(), arm) != arm) {
+			PacketDistributor.sendToPlayersTrackingEntityAndSelf(player,
+					new ArmSelectPayload(player.getUUID(), arm));
+		}
+	}
+
+	public static ArmType selected(ServerPlayer player) {
+		return SELECTED.getOrDefault(player.getUUID(), ArmType.FEEDBACKER);
+	}
+
+	/** Sends one player's arm to somebody who just started being able to see them. */
+	public static void sendSelection(ServerPlayer viewer, ServerPlayer target) {
+		PacketDistributor.sendToPlayer(viewer, new ArmSelectPayload(target.getUUID(), selected(target)));
+	}
+
+	public static boolean isParrying(Player player) {
+		ParryState state = STATES.get(player.getUUID());
+
+		if (state == null) {
+			return false;
+		}
+
+		dropStaleWindow(state, COOLDOWNS.get(player.getUUID()));
+
+		return tick < state.activeUntil;
+	}
+
+	/**
+	 * A window or cooldown ending further away than it can possibly last was left over from an
+	 * earlier session, when the tick counter was at a different point. Closing it keeps a parry from
+	 * being open on its own right after joining.
+	 */
+	private static void dropStaleWindow(ParryState state, long[] cooldowns) {
+		if (state.activeUntil - tick > WINDOW_TICKS) {
+			state.activeUntil = 0L;
+		}
+
+		if (cooldowns == null) {
+			return;
+		}
+
+		for (int i = 0; i < cooldowns.length; i++) {
+			if (cooldowns[i] - tick > ArmType.byOrdinal(i).cooldownTicks()) {
+				cooldowns[i] = 0L;
+			}
+		}
+	}
+
+	/** A player joining gets a fresh window: nothing from an earlier session may still be open. */
+	public static void forgetPlayer(ServerPlayer player) {
+		STATES.remove(player.getUUID());
+		COOLDOWNS.remove(player.getUUID());
+		SELECTED.remove(player.getUUID());
+		PENDING_BLASTS.removeIf(blast -> blast.player() == player);
+		CUES.removeIf(cue -> cue.player() == player);
+		KNUCKLE_HELD.remove(player.getUUID());
+		LAST_SHOT.remove(player.getUUID());
+		WhiplashManager.forgetPlayer(player);
+	}
+
+	/** True while a projectile is already parried and waiting to be turned around. */
+	public static boolean isDeflected(Projectile projectile) {
+		return DEFLECTED.containsKey(projectile.getId());
+	}
+
+	/**
+	 * Called for a projectile that is about to hit {@code player}. Consumes the parry and
+	 * queues the projectile to be sent back if the parry window is open.
+	 *
+	 * <p>Nothing here may touch the level: this runs from {@code canHitEntity}, which is called
+	 * while the level iterates its entity sections, and removing an entity there throws a
+	 * {@link java.util.ConcurrentModificationException} for the next arrow passing nearby.</p>
+	 *
+	 * @return true if the parry caught the projectile
+	 */
+	public static boolean tryDeflect(ServerPlayer player, Projectile projectile) {
+		if (isDeflected(projectile)) {
+			return true;
+		}
+
+		ParryState state = STATES.get(player.getUUID());
+
+		if (state == null) {
+			return false;
+		}
+
+		dropStaleWindow(state, COOLDOWNS.get(player.getUUID()));
+
+		if (tick >= state.activeUntil || projectile.isRemoved()) {
+			return false;
+		}
+
+		// Own shots are boosted on the swing itself, not bounced back at their owner.
+		if (projectile.getOwner() == player) {
+			return false;
+		}
+
+		consume(state);
+		DEFLECTED.put(projectile.getId(), new Deflected(player, projectile, projectile.getOwner(),
+				projectile.getX(), projectile.getY(), projectile.getZ()));
+		return true;
+	}
+
+	/**
+	 * Called for a melee hit from {@code attacker}. Consumes the parry, shoves the attacker
+	 * back, returns the full incoming damage to it and lets the caller cancel the damage.
+	 *
+	 * @param damage the damage the melee hit would have dealt
+	 * @return true if the parry caught the attack
+	 */
+	public static boolean tryDeflectMelee(ServerPlayer player, LivingEntity attacker, float damage) {
+		ParryState state = STATES.get(player.getUUID());
+
+		if (resolvingMelee || state == null || tick >= state.activeUntil) {
+			return false;
+		}
+
+		if (attacker == player || attacker.isRemoved() || !attacker.isAlive()) {
+			return false;
+		}
+
+		// A hit that came through a fence, slab or wall is not something you can parry.
+		if (!player.hasLineOfSight(attacker)) {
+			return false;
+		}
+
+		consume(state);
+
+		Vec3 away = attacker.position().subtract(player.position());
+
+		if (away.lengthSqr() > 1.0E-4) {
+			// knockback() subtracts the vector it is given, so hand it the opposite of "away"
+			// to actually push the attacker back.
+			attacker.knockback(0.55, -away.x, -away.z);
+		}
+
+		if (damage > 0.0F) {
+			resolvingMelee = true;
+
+			try {
+				// 100% of the hit goes straight back to the attacker, credited to the parrier.
+				attacker.hurt(ModDamage.of(player, ModDamage.RIPOSTE), damage);
+			} finally {
+				resolvingMelee = false;
+			}
+		}
+
+		parryEffects(player, attacker.getX(), attacker.getEyeY() - 0.2, attacker.getZ(), false);
+		return true;
+	}
+
+	/**
+	 * Called for explosion damage. Only parryable when {@link NetherMaySquakeConfig#parryExplosions()}
+	 * is enabled (it is off by default).
+	 *
+	 * @return true if the parry caught the blast
+	 */
+	public static boolean tryDeflectExplosion(ServerPlayer player) {
+		if (!NetherMaySquakeConfig.parryExplosions()) {
+			return false;
+		}
+
+		ParryState state = STATES.get(player.getUUID());
+
+		if (state == null || tick >= state.activeUntil) {
+			return false;
+		}
+
+		consume(state);
+		parryEffects(player, player.getX(), player.getEyeY() - 0.2, player.getZ(), true);
+		return true;
+	}
+
+	private static void consume(ParryState state) {
+		state.activeUntil = 0L;
+	}
+
+	/**
+	 * The swing's hit: whatever living thing is in front of the player takes the arm's damage. The
+	 * knuckleblaster also knocks a raised shield out of the way; its blast is armed separately, on
+	 * the held button.
+	 *
+	 * @return true if the punch connected
+	 */
+	private static boolean punch(ServerPlayer player, Vec3 look, ArmType arm, ParryState state) {
+		ServerLevel level = (ServerLevel) player.level();
+		Vec3 direction = look.normalize();
+		LivingEntity target = findTarget(player, direction);
+
+		if (target == null) {
+			return false;
+		}
+
+		// A raised shield does not stop the knuckleblaster: it knocks the guard wide open.
+		if (arm.knuckleblaster() && target instanceof Player victim && victim.isBlocking()) {
+			victim.disableShield();
+			StyleMeterCompat.onGuardBreak(player);
+		}
+
+		boolean connected = target.hurt(ModDamage.of(player, ModDamage.PUNCH), arm.punchDamage());
+
+		if (connected) {
+			// knockback() subtracts its vector, so negate the aim direction to push the target away.
+			target.knockback(arm.knockback(), -direction.x, -direction.z);
+
+			// The knuckleblaster's own swoosh already covers the hit; a second thud muddies it.
+			if (!arm.knuckleblaster()) {
+				level.playSound(null, target.getX(), target.getEyeY(), target.getZ(),
+						SoundEvents.PLAYER_ATTACK_STRONG, SoundSource.PLAYERS, 0.8F,
+						0.9F + player.getRandom().nextFloat() * 0.1F);
+			}
+			level.sendParticles(ParticleTypes.CRIT, target.getX(), target.getEyeY() - 0.1D,
+					target.getZ(), 4, 0.15, 0.15, 0.15, 0.05);
+		}
+
+		// The parryable flash means the mob's shot is already in its hand: a punch that lands
+		// during the windup takes the attack away before it is ever fired, which is the parry the
+		// indicator was asking for - struck early rather than waited out.
+		boolean parried = canParryWith(arm) && target instanceof Mob mob
+				&& ProjectileWindup.disarm(mob);
+
+		if (parried) {
+			// Spent: one punch is one parry, whether the hit was turned aside on its way in or
+			// taken out of the mob's hands before it left.
+			consume(state);
+			parryEffects(player, target.getX(), target.getEyeY() - 0.2, target.getZ(), false);
+		}
+
+		return connected || parried;
+	}
+
+	/** The knuckleblaster only parries when the config says so; the feedbacker always does. */
+	private static boolean canParryWith(ArmType arm) {
+		return !arm.knuckleblaster() || NetherMaySquakeConfig.knuckleblasterParry();
+	}
+
+	/** The closest thing in reach that the player can actually see, or null. */
+	private static LivingEntity findTarget(ServerPlayer player, Vec3 direction) {
+		ServerLevel level = (ServerLevel) player.level();
+		Vec3 eye = player.getEyePosition();
+		LivingEntity target = null;
+		double closest = Double.MAX_VALUE;
+
+		AABB area = player.getBoundingBox().inflate(PUNCH_REACH + 1.0D);
+
+		for (LivingEntity candidate : level.getEntitiesOfClass(LivingEntity.class, area,
+				entity -> entity != player && entity.isAlive() && !entity.isSpectator())) {
+			Vec3 to = candidate.getBoundingBox().getCenter().subtract(eye);
+			double distance = to.length();
+
+			if (distance > PUNCH_REACH + candidate.getBbWidth() * 0.5D) {
+				continue;
+			}
+
+			if (distance > 1.0E-4 && to.normalize().dot(direction) < 0.4D) {
+				continue;
+			}
+
+			// No punching through fences, slabs, walls or any other block.
+			if (!player.hasLineOfSight(candidate)) {
+				continue;
+			}
+
+			if (distance < closest) {
+				closest = distance;
+				target = candidate;
+			}
+		}
+
+		return target;
+	}
+
+	/**
+	 * The knuckleblaster's blast, 0.7s after the fist: everything around the impact point that is
+	 * not the owner takes a little damage and a shove. Nothing breaks, and the player is untouched.
+	 */
+	private static void detonate(ServerPlayer player) {
+		if (player.isRemoved() || !(player.level() instanceof ServerLevel level)) {
+			return;
+		}
+
+		// The fist is still out where it was thrown, so the blast goes off where the player is
+		// looking now rather than where a mob happened to be a second ago.
+		Vec3 look = player.getViewVector(1.0F).normalize();
+		LivingEntity struck = findTarget(player, look);
+		Vec3 centre = struck == null
+				? player.getEyePosition().add(look.scale(1.4D))
+				: struck.getBoundingBox().getCenter();
+		AABB area = new AABB(centre, centre).inflate(SHOCKWAVE_RADIUS + 1.0D);
+
+		for (LivingEntity entity : level.getEntitiesOfClass(LivingEntity.class, area,
+				entity -> entity != player && entity.isAlive() && !entity.isSpectator())) {
+			Vec3 to = entity.position().add(0.0D, entity.getBbHeight() * 0.5D, 0.0D).subtract(centre);
+
+			if (to.length() > SHOCKWAVE_RADIUS + entity.getBbWidth() * 0.5D) {
+				continue;
+			}
+
+			entity.hurt(ModDamage.of(player, ModDamage.SHOCKWAVE), SHOCKWAVE_DAMAGE);
+
+			Vec3 away = new Vec3(entity.getX() - centre.x, 0.0D, entity.getZ() - centre.z);
+
+			if (away.lengthSqr() > 1.0E-4) {
+				away = away.normalize();
+				entity.knockback(SHOCKWAVE_KNOCKBACK, -away.x, -away.z);
+			}
+		}
+
+		level.sendParticles(ParticleTypes.EXPLOSION, centre.x, centre.y, centre.z,
+				1, 0.0D, 0.0D, 0.0D, 0.0D);
+		level.sendParticles(ParticleTypes.CLOUD, centre.x, centre.y, centre.z,
+				26, 1.1D, 0.3D, 1.1D, 0.12D);
+		level.sendParticles(SWING_SPARK, centre.x, centre.y, centre.z,
+				14, 1.0D, 0.25D, 1.0D, 0.05D);
+		level.playSound(null, centre.x, centre.y, centre.z, OffhandParry.KNUCKLE_BLAST.get(),
+				SoundSource.PLAYERS, 0.8F, 1.0F);
+
+		// The blast also throws anything still in the air back the way it came.
+		for (Projectile projectile : level.getEntitiesOfClass(Projectile.class, area,
+				projectile -> !projectile.isRemoved() && projectile.getOwner() != player)) {
+			if (projectile.position().distanceTo(centre) > SHOCKWAVE_RADIUS + 1.0D) {
+				continue;
+			}
+
+			repel(player, projectile);
+		}
+	}
+
+	/** Sends a projectile flying back at whoever fired it, now owned by the puncher. */
+	private static void repel(ServerPlayer player, Projectile projectile) {
+		Vec3 direction = null;
+		Entity shooter = projectile.getOwner();
+
+		if (shooter != null && !shooter.isRemoved() && shooter.isAlive()) {
+			direction = new Vec3(shooter.getX() - projectile.getX(),
+					shooter.getEyeY() - 0.2D - projectile.getY(),
+					shooter.getZ() - projectile.getZ());
+		}
+
+		if (direction == null || direction.lengthSqr() < 1.0E-6D) {
+			direction = projectile.getDeltaMovement().scale(-1.0D);
+		}
+
+		if (direction.lengthSqr() < 1.0E-6D) {
+			return;
+		}
+
+		direction = direction.normalize();
+
+		double speed = Math.max(MIN_REFLECT_SPEED,
+				Math.min(MAX_REFLECT_SPEED, projectile.getDeltaMovement().length() * 1.6D));
+
+		projectile.setOwner(player);
+		projectile.setDeltaMovement(direction.scale(speed));
+		projectile.hasImpulse = true;
+		projectile.hurtMarked = true;
+	}
+
+	/** Plays sounds whose moment has come, at wherever the player is by then. */
+	private static void flushCues() {
+		if (CUES.isEmpty()) {
+			return;
+		}
+
+		Iterator<Cue> cues = CUES.iterator();
+
+		while (cues.hasNext()) {
+			Cue cue = cues.next();
+
+			if (tick < cue.at()) {
+				continue;
+			}
+
+			cues.remove();
+			ServerPlayer player = cue.player();
+
+			if (player.isRemoved() || !(player.level() instanceof ServerLevel level)) {
+				continue;
+			}
+
+			level.playSound(null, player.getX(), player.getY(), player.getZ(), cue.sound(),
+					SoundSource.PLAYERS, 0.9F, 1.0F);
+		}
+	}
+
+	/** Blasts whose button has been held long enough go off now. */
+	private static void flushBlasts() {
+		if (PENDING_BLASTS.isEmpty()) {
+			return;
+		}
+
+		Iterator<PendingBlast> blasts = PENDING_BLASTS.iterator();
+
+		while (blasts.hasNext()) {
+			PendingBlast blast = blasts.next();
+
+			if (tick < blast.at()) {
+				continue;
+			}
+
+			blasts.remove();
+
+			if (blast.player().isRemoved()) {
+				continue;
+			}
+
+			PacketDistributor.sendToPlayer(blast.player(), new KnuckleBlastPayload());
+			detonate(blast.player());
+		}
+	}
+
+	/**
+	 * The button came up. The arm's cooldown starts here rather than on the press, so the shockwave
+	 * (which lands 0.7s in) always falls inside it. If the blast never went off it is cancelled, and
+	 * the reload clank with it.
+	 */
+	public static void releaseKnuckle(ServerPlayer player) {
+		KNUCKLE_HELD.remove(player.getUUID());
+
+		long[] cooldowns = COOLDOWNS.computeIfAbsent(player.getUUID(),
+				uuid -> new long[ArmType.values().length]);
+		cooldowns[ArmType.KNUCKLEBLASTER.ordinal()] = Math.max(
+				cooldowns[ArmType.KNUCKLEBLASTER.ordinal()],
+				tick + ArmType.KNUCKLEBLASTER.cooldownTicks());
+
+		// Only a blast still waiting on the button is called off; one that already went off still
+		// has its reload clank coming.
+		if (PENDING_BLASTS.removeIf(blast -> blast.player() == player)) {
+			CUES.removeIf(cue -> cue.player() == player);
+		}
+	}
+
+	/**
+	 * The whiplash key: it has its own 0.5s timer, which is short enough that it does not interfere
+	 * with either fist, and it does not open or close a parry window.
+	 */
+	public static void requestWhiplash(ServerPlayer player) {
+		long[] cooldowns = COOLDOWNS.computeIfAbsent(player.getUUID(),
+				uuid -> new long[ArmType.values().length]);
+		long now = tick;
+
+		if (now < cooldowns[ArmType.WHIPLASH.ordinal()]) {
+			return;
+		}
+
+		player.swing(InteractionHand.OFF_HAND, true);
+
+		// A whiff has to fly its whole reach out and be reeled back in before the arm may throw
+		// again, which is well past the cooldown a hit costs.
+		int wait = WhiplashManager.fire(player);
+
+		if (wait > 0) {
+			cooldowns[ArmType.WHIPLASH.ordinal()] = now + wait;
+		}
+	}
+
+	/**
+	 * The whiplash key again while it is still out: the winch lets go on the spot, the chain goes,
+	 * and the arm is ready to throw again immediately.
+	 */
+	public static void cancelWhiplash(ServerPlayer player) {
+		WhiplashManager.cancel(player);
+
+		long[] cooldowns = COOLDOWNS.computeIfAbsent(player.getUUID(),
+				uuid -> new long[ArmType.values().length]);
+		cooldowns[ArmType.WHIPLASH.ordinal()] = 0L;
+	}
+
+	/**
+	 * A lit TNT caught by the swing is knocked away in the direction the player is facing. Its fuse
+	 * is stretched to a minimum so it has time to travel.
+	 */
+	private static void boostPrimedTnt(ServerLevel level, ServerPlayer player, Vec3 look) {
+		Vec3 eye = player.getEyePosition();
+		Vec3 direction = look.normalize();
+		boolean caught = false;
+
+		for (PrimedTnt tnt : level.getEntitiesOfClass(PrimedTnt.class,
+				player.getBoundingBox().inflate(SWING_REACH + 1.0D))) {
+			Vec3 to = tnt.getBoundingBox().getCenter().subtract(eye);
+			double distance = to.length();
+
+			if (distance > SWING_REACH) {
+				continue;
+			}
+
+			if (distance > 1.0E-4 && to.normalize().dot(direction) < 0.2D) {
+				continue;
+			}
+
+			if (tnt.getFuse() < MIN_PARRY_FUSE) {
+				tnt.setFuse(MIN_PARRY_FUSE);
+			}
+
+			tnt.setDeltaMovement(direction.scale(1.9D).add(0.0D, 0.25D, 0.0D));
+			tnt.hasImpulse = true;
+			tnt.hurtMarked = true;
+			PARRIED_TNT.put(tnt.getId(), tick);
+			caught = true;
+
+			level.sendParticles(PARRY_SPARK, tnt.getX(), tnt.getY() + 0.4D, tnt.getZ(),
+					12, 0.2, 0.2, 0.2, 0.03);
+			level.sendParticles(ParticleTypes.ELECTRIC_SPARK, tnt.getX(), tnt.getY() + 0.4D, tnt.getZ(),
+					8, 0.2, 0.2, 0.2, 0.1);
+		}
+
+		if (!caught) {
+			return;
+		}
+
+		level.playSound(null, player.getX(), player.getY(), player.getZ(),
+				OffhandParry.PARRY_SOUND.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
+		hitStop(player, true);
+		StyleMeterCompat.onParry(player);
+	}
+
+	/** Called from the level spawn hook for every projectile, so a parry knows what to boost. */
+	public static void rememberShot(Entity entity) {
+		// Only a shot that has this moment left the hand counts: it spawns at the player and has
+		// never ticked. An arrow coming back with a loaded chunk, or one left by an earlier session,
+		// is not something a parry may pick up.
+		if (entity instanceof Projectile projectile && projectile.tickCount == 0
+				&& projectile.getOwner() instanceof ServerPlayer player
+				&& projectile.distanceToSqr(player) <= 4.0D) {
+			LAST_SHOT.put(player.getUUID(), new LastShot(projectile.getId(), tick));
+		}
+	}
+
+	/**
+	 * The player's latest shot is turned onto their aim line and sped up, wherever it is by now -
+	 * an arrow already travels 3 blocks a tick, so a reach-based check would miss it every time.
+	 */
+	private static void boostLastShot(ServerLevel level, ServerPlayer player, Vec3 look) {
+		// One boost per shot, so pressing the key again does not stack it.
+		LastShot last = LAST_SHOT.remove(player.getUUID());
+		Projectile projectile = null;
+
+		if (last != null && tick - last.at() <= SHOT_MEMORY_TICKS) {
+			Entity entity = level.getEntity(last.id());
+
+			// The id can point at anything by now, so it also has to still be this player's shot.
+			if (entity instanceof Projectile shot && shot.getOwner() == player && isInFlight(shot)) {
+				projectile = shot;
+			}
+		}
+
+		// Only a shot this player actually fired is boosted. Scanning nearby projectiles picked up
+		// arrows brought back by a loaded chunk, or one fired long ago and forgotten, and read as a
+		// boost with nothing in front of the player.
+		if (projectile == null) {
+			return;
+		}
+
+		OffhandParry.LOGGER.info("Parry boosted {} (id {}) {} blocks away, {} ticks old",
+				projectile.getType(), projectile.getId(),
+				String.format("%.1f", Math.sqrt(projectile.distanceToSqr(player))),
+				projectile.tickCount);
+
+		Vec3 direction = look.normalize();
+		double speed = Mth.clamp(projectile.getDeltaMovement().length() * BOOST_MULTIPLIER,
+				MIN_BOOST_SPEED, MAX_BOOST_SPEED);
+
+		projectile.setDeltaMovement(direction.scale(speed));
+		projectile.hasImpulse = true;
+		projectile.hurtMarked = true;
+		BOOSTED_PROJECTILES.put(projectile.getId(), projectile);
+
+		level.sendParticles(PARRY_SPARK, projectile.getX(), projectile.getY(), projectile.getZ(),
+				10, 0.15, 0.15, 0.15, 0.03);
+		level.sendParticles(ParticleTypes.END_ROD, projectile.getX(), projectile.getY(),
+				projectile.getZ(), 4, 0.1, 0.1, 0.1, 0.02);
+		level.playSound(null, player.getX(), player.getY(), player.getZ(),
+				OffhandParry.PARRY_SOUND.get(), SoundSource.PLAYERS, 0.9F, 1.0F);
+		hitStop(player, true);
+		StyleMeterCompat.onProjectileBoost(player);
+	}
+
+	/**
+	 * Freezes the whole world for the hit-stop. Only done in singleplayer, where this mod owns the
+	 * integrated server; on a real server the client-side freeze still plays the effect.
+	 */
+	private static void freezeForHitStop(ServerPlayer player) {
+		MinecraftServer server = player.getServer();
+
+		if (server == null || frozenServer != null || !server.isSingleplayer()) {
+			return;
+		}
+
+		server.tickRateManager().setFrozen(true);
+		frozenServer = server;
+		freezeTicks = FREEZE_TICKS;
+	}
+
+	private static void updateFreeze() {
+		if (frozenServer == null || --freezeTicks > 0) {
+			return;
+		}
+
+		frozenServer.tickRateManager().setFrozen(false);
+		frozenServer = null;
+	}
+
+	private static void flushDeflected() {
+		if (DEFLECTED.isEmpty()) {
+			return;
+		}
+
+		List<Deflected> hits = new ArrayList<>(DEFLECTED.values());
+		DEFLECTED.clear();
+
+		for (Deflected hit : hits) {
+			if (hit.player.isRemoved() || !(hit.player.level() instanceof ServerLevel)) {
+				continue;
+			}
+
+			parryEffects(hit.player, hit.x, hit.y, hit.z, true);
+			reflect(hit);
+		}
+	}
+
+	/** Sends a parried projectile back at whoever fired it, now owned by the parrying player. */
+	private static void reflect(Deflected hit) {
+		Projectile projectile = hit.projectile;
+
+		if (projectile.isRemoved()) {
+			return;
+		}
+
+		ServerPlayer player = hit.player;
+		Vec3 muzzle = player.getEyePosition().add(0.0D, -0.15D, 0.0D);
+		Vec3 direction = null;
+
+		if (hit.shooter != null && !hit.shooter.isRemoved() && hit.shooter.isAlive()) {
+			direction = new Vec3(hit.shooter.getX() - muzzle.x,
+					hit.shooter.getEyeY() - 0.2D - muzzle.y,
+					hit.shooter.getZ() - muzzle.z);
+		}
+
+		if (direction == null || direction.lengthSqr() < 1.0E-6D) {
+			direction = player.getViewVector(1.0F);
+		}
+
+		direction = direction.normalize();
+
+		double speed = Math.min(MAX_REFLECT_SPEED,
+				Math.max(MIN_REFLECT_SPEED, projectile.getDeltaMovement().length() * 1.5D));
+
+		projectile.setOwner(player);
+		projectile.setPos(muzzle.x + direction.x * 0.7D, muzzle.y + direction.y * 0.7D,
+				muzzle.z + direction.z * 0.7D);
+		projectile.setDeltaMovement(direction.scale(speed));
+		projectile.hasImpulse = true;
+	}
+
+	/**
+	 * True only for a shot that is still travelling. Arrows that landed stay in the world as
+	 * entities, so without this a parry next to a stuck arrow boosted it instead.
+	 */
+	private static boolean isInFlight(Projectile projectile) {
+		if (projectile.isRemoved() || projectile.tickCount > SHOT_MEMORY_TICKS || projectile.onGround()) {
+			return false;
+		}
+
+		return projectile.getDeltaMovement().lengthSqr() > 0.01D;
+	}
+
+	private static void parryEffects(ServerPlayer player, double x, double y, double z, boolean deflect) {
+		ServerLevel level = (ServerLevel) player.level();
+
+		player.swing(InteractionHand.OFF_HAND, true);
+		player.heal(PARRY_HEAL);
+		// Always at its recorded pitch, so every parry type sounds identical.
+		level.playSound(null, x, y, z, OffhandParry.PARRY_SOUND.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
+		level.sendParticles(PARRY_SPARK, x, y, z, 18, 0.3, 0.3, 0.3, 0.02);
+		level.sendParticles(ParticleTypes.ELECTRIC_SPARK, x, y, z, 10, 0.25, 0.25, 0.25, 0.12);
+		level.sendParticles(ParticleTypes.END_ROD, x, y, z, 4, 0.15, 0.15, 0.15, 0.04);
+
+		hitStop(player, deflect, selected(player));
+
+		// Show "+ PARRY" in S-Style Meter when that mod is installed.
+		StyleMeterCompat.onParry(player);
+	}
+
+	/**
+	 * White flash + freeze frame on the parrying player's client, plus which animation: melee parries
+	 * use the custom clip, deflect parries (projectile, TNT, boosted shot) vanilla's punch.
+	 */
+	private static void hitStop(ServerPlayer player, boolean deflect) {
+		hitStop(player, deflect, selected(player));
+	}
+
+	private static void hitStop(ServerPlayer player, boolean deflect, ArmType arm) {
+		PacketDistributor.sendToPlayer(player, new ParryHitPayload(deflect, arm));
+		freezeForHitStop(player);
+	}
+
+	/** True while the shot is a parry-boosted one that will burst on impact. */
+	public static boolean isBoostedProjectile(Projectile projectile) {
+		return BOOSTED_PROJECTILES.containsKey(projectile.getId());
+	}
+
+	/**
+	 * A boosted shot comes down like a small shell: it bursts on whatever it hits, hurting mobs only
+	 * (the explosion never breaks blocks). The entry is kept during the blast so its damage is scaled.
+	 *
+	 * @param removeProjectile false when vanilla still needs the shot to land its own hit
+	 */
+	public static void impactBoosted(Projectile projectile, boolean removeProjectile) {
+		if (!isBoostedProjectile(projectile) || !(projectile.level() instanceof ServerLevel level)) {
+			return;
+		}
+
+		level.explode(projectile, projectile.getX(), projectile.getY(), projectile.getZ(),
+				BOOST_EXPLOSION_POWER, false, Level.ExplosionInteraction.NONE);
+		BOOSTED_PROJECTILES.remove(projectile.getId());
+
+		if (removeProjectile) {
+			projectile.discard();
+		}
+	}
+
+	/** Scales the damage of a parried TNT blast or a boosted shot by 1.5. */
+	public static void scaleBoostedDamage(LivingIncomingDamageEvent event) {
+		if (event.getEntity().level().isClientSide()
+				|| !event.getSource().is(DamageTypeTags.IS_EXPLOSION)) {
+			return;
+		}
+
+		Entity direct = event.getSource().getDirectEntity();
+
+		if (direct == null) {
+			direct = event.getSource().getEntity();
+		}
+
+		if (direct == null) {
+			return;
+		}
+
+		int id = direct.getId();
+
+		if (PARRIED_TNT.containsKey(id) || BOOSTED_PROJECTILES.containsKey(id)) {
+			event.setAmount(event.getAmount() * BOOSTED_DAMAGE_MULTIPLIER);
+		}
+	}
+
+	public static void tick() {
+		tick++;
+		updateFreeze();
+		flushDeflected();
+		flushBlasts();
+		flushCues();
+		WhiplashManager.tick();
+
+		if (tick % 40 == 0) {
+			PARRIED_TNT.values().removeIf(stamp -> tick - stamp > BOOST_MEMORY_TICKS);
+		}
+
+		// A boosted shot that lands in a block may never post an impact event; blow it up here.
+		Iterator<Map.Entry<Integer, Projectile>> boosted = BOOSTED_PROJECTILES.entrySet().iterator();
+
+		while (boosted.hasNext()) {
+			Projectile shot = boosted.next().getValue();
+
+			if (shot.isRemoved() || shot.tickCount > BOOST_MEMORY_TICKS) {
+				boosted.remove();
+			} else if (shot.onGround()) {
+				boosted.remove();
+				impactBoosted(shot, true);
+			}
+		}
+
+		if (STATES.isEmpty() || tick % 40 != 0) {
+			return;
+		}
+
+		STATES.entrySet().removeIf(entry -> tick > entry.getValue().activeUntil);
+	}
+
+	public static void clear() {
+		STATES.clear();
+		COOLDOWNS.clear();
+		SELECTED.clear();
+		DEFLECTED.clear();
+		LAST_SHOT.clear();
+		PARRIED_TNT.clear();
+		BOOSTED_PROJECTILES.clear();
+		PENDING_BLASTS.clear();
+		CUES.clear();
+		KNUCKLE_HELD.clear();
+		WhiplashManager.clear();
+		resolvingMelee = false;
+
+		if (frozenServer != null) {
+			frozenServer.tickRateManager().setFrozen(false);
+			frozenServer = null;
+		}
+
+		freezeTicks = 0;
+		tick = 0L;
+	}
+
+	private static final class ParryState {
+		private long activeUntil;
+	}
+
+	private record Deflected(ServerPlayer player, Projectile projectile, Entity shooter,
+			double x, double y, double z) {
+	}
+
+	/** A shot a player fired, and the tick they fired it on, so an old one is never boosted. */
+	private record LastShot(int id, long at) {
+	}
+
+	/** A knuckleblaster blast waiting for its punch button to be held long enough. */
+	private record PendingBlast(ServerPlayer player, long at) {
+	}
+
+	/** A sound to play at a later tick, following the player it belongs to. */
+	private record Cue(ServerPlayer player, long at, SoundEvent sound) {
+	}
+}

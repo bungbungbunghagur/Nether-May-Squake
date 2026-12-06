@@ -1,0 +1,91 @@
+{
+	"parry": {
+		"subtitle": "subtitles.offhandparry.parry",
+		"sounds": [
+			{
+				"name": "offhandparry:parry",
+				"volume": 1.0
+			}
+		]
+	},
+	"punch": {
+		"sounds": [
+			{
+				"name": "offhandparry:punch_miss",
+				"volume": 0.8
+			}
+		]
+	},
+	"indicator": {
+		"subtitle": "subtitles.offhandparry.indicator",
+		"sounds": [
+			{
+				"name": "offhandparry:indicator",
+				"volume": 0.8
+			}
+		]
+	},
+	"knuckle_punch": {
+		"subtitle": "subtitles.offhandparry.knuckle_punch",
+		"sounds": [
+			{
+				"name": "offhandparry:knuckle_punch",
+				"volume": 1.0
+			}
+		]
+	},
+	"knuckle_reload": {
+		"subtitle": "subtitles.offhandparry.knuckle_reload",
+		"sounds": [
+			{
+				"name": "offhandparry:knuckle_reload",
+				"volume": 1.0
+			}
+		]
+	},
+	"knuckle_blast": {
+		"subtitle": "subtitles.offhandparry.knuckle_blast",
+		"sounds": [
+			{
+				"name": "offhandparry:knuckle_blast",
+				"volume": 1.0
+			}
+		]
+	},
+	"whiplash_throw": {
+		"subtitle": "subtitles.offhandparry.whiplash_throw",
+		"sounds": [
+			{
+				"name": "offhandparry:whiplash_throw",
+				"volume": 0.8
+			}
+		]
+	},
+	"whiplash_whoosh": {
+		"subtitle": "subtitles.offhandparry.whiplash_whoosh",
+		"sounds": [
+			{
+				"name": "offhandparry:whiplash_whoosh",
+				"volume": 0.8
+			}
+		]
+	},
+	"whiplash_catch": {
+		"subtitle": "subtitles.offhandparry.whiplash_catch",
+		"sounds": [
+			{
+				"name": "offhandparry:whiplash_catch",
+				"volume": 1.0
+			}
+		]
+	},
+	"whiplash_pull": {
+		"subtitle": "subtitles.offhandparry.whiplash_pull",
+		"sounds": [
+			{
+				"name": "offhandparry:whiplash_pull",
+				"volume": 0.9
+			}
+		]
+	}
+}

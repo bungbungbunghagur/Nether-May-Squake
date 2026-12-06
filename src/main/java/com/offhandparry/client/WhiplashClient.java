@@ -1,0 +1,344 @@
+package com.offhandparry.client;
+
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Map;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.offhandparry.arm.ArmType;
+import com.offhandparry.net.WhiplashSpawnPayload;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.neoforge.common.NeoForge;
+
+/**
+ * Draws the whiplash as a fishing rod would be drawn: a thin line from the throwing player's hand to
+ * a bobbing float, the vanilla fishing hook texture, thrown out to whatever the spear caught.
+ *
+ * <p>The bob is really thrown: it takes the flight the server gave it to reach its target, that
+ * target is drawn travelling on the line, and only once the winch is done does the bob come back to
+ * the hand - which is also when the first-person arm reels in.</p>
+ */
+public final class WhiplashClient {
+	/** Vanilla's own bob, off the same texture the fishing rod uses. */
+	private static final ResourceLocation BOB_TEXTURE =
+			ResourceLocation.withDefaultNamespace("textures/entity/fishing_hook.png");
+	private static final RenderType BOB_TYPE = RenderType.entityCutout(BOB_TEXTURE);
+	private static final RenderType LINE_TYPE = RenderType.lineStrip();
+	/** The line is pale rather than vanilla's near-black, so it reads as a whiplash in a fight. */
+	private static final int LINE_COLOR = 0xFFE4E4E4;
+	/** How long the bob takes to come home once the winch lets go, matching the arm's reel. */
+	private static final long REEL_MILLIS = ArmType.WHIPLASH_REEL_TICKS * 50L;
+	/** Segments the line is drawn in, so it can sag the way a fishing line does. */
+	private static final int SEGMENTS = 16;
+
+	private static final Map<Integer, Chain> CHAINS = new HashMap<>();
+
+	private WhiplashClient() {
+	}
+
+	public static void register() {
+		NeoForge.EVENT_BUS.addListener(WhiplashClient::onClientTick);
+		NeoForge.EVENT_BUS.addListener(EventPriority.NORMAL, WhiplashClient::onRenderLevel);
+	}
+
+	public static void onSpawn(WhiplashSpawnPayload payload) {
+		Minecraft client = Minecraft.getInstance();
+
+		// Only the local player's throw drives the first-person arm out.
+		if (client.player != null && payload.shooter() == client.player.getId()) {
+			OffhandParryClient.onWhiplashChain(payload.end(), payload.durationMillis());
+		}
+
+		if (payload.end()) {
+			Chain chain = CHAINS.get(payload.shooter());
+
+			if (chain != null) {
+				chain.beginReel(System.currentTimeMillis());
+			}
+
+			return;
+		}
+
+		long now = System.currentTimeMillis();
+		CHAINS.put(payload.shooter(), new Chain(payload.target(),
+				new Vec3(payload.x(), payload.y(), payload.z()),
+				now, Math.max(1L, payload.flightMillis()),
+				now + payload.durationMillis()));
+	}
+
+	/** The thrower cut the whiplash: the bob goes now, without the reel home. */
+	public static void cancelLocal() {
+		Minecraft client = Minecraft.getInstance();
+
+		if (client.player != null) {
+			CHAINS.remove(client.player.getId());
+		}
+	}
+
+	/** Drops any bob that has finished coming home, in case its removal never arrived. */
+	private static void onClientTick(ClientTickEvent.Post event) {
+		if (CHAINS.isEmpty()) {
+			return;
+		}
+
+		long now = System.currentTimeMillis();
+		Iterator<Map.Entry<Integer, Chain>> chains = CHAINS.entrySet().iterator();
+		ClientLevel level = Minecraft.getInstance().level;
+
+		while (chains.hasNext()) {
+			Map.Entry<Integer, Chain> entry = chains.next();
+			Chain chain = entry.getValue();
+			Entity shooter = level == null ? null : level.getEntity(entry.getKey());
+
+			if (shooter == null || (chain.reeling() && now > chain.reelAt + REEL_MILLIS)
+					|| now > chain.outUntil + REEL_MILLIS + 1000L) {
+				chains.remove();
+			}
+		}
+	}
+
+	private static void onRenderLevel(RenderLevelStageEvent event) {
+		if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS
+				|| CHAINS.isEmpty()) {
+			return;
+		}
+
+		ClientLevel level = Minecraft.getInstance().level;
+
+		if (level == null) {
+			return;
+		}
+
+		Vec3 camera = event.getCamera().getPosition();
+		PoseStack pose = event.getPoseStack();
+		MultiBufferSource.BufferSource buffers = Minecraft.getInstance().renderBuffers().bufferSource();
+		VertexConsumer lines = buffers.getBuffer(LINE_TYPE);
+		VertexConsumer bob = buffers.getBuffer(BOB_TYPE);
+
+		pose.pushPose();
+		pose.translate(-camera.x, -camera.y, -camera.z);
+
+		long now = System.currentTimeMillis();
+
+		for (Map.Entry<Integer, Chain> entry : CHAINS.entrySet()) {
+			Entity shooter = level.getEntity(entry.getKey());
+
+			if (shooter == null) {
+				continue;
+			}
+
+			Chain chain = entry.getValue();
+			Vec3 hand = handPosition(shooter, event);
+			Vec3 tip = chain.tip(level);
+			Vec3 at = chain.bobAt(now, hand, tip);
+
+			if (at == null) {
+				continue;
+			}
+
+			// The line hangs between the bob and the hand exactly as a fishing line does.
+			PoseStack.Pose matrix = pose.last();
+
+			for (int i = 0; i < SEGMENTS; i++) {
+				line(lines, matrix, sag(at, hand, i / (float) SEGMENTS),
+						sag(at, hand, (i + 1) / (float) SEGMENTS));
+			}
+
+			bob(bob, pose, event, at);
+		}
+
+		pose.popPose();
+		buffers.endBatch(LINE_TYPE);
+		buffers.endBatch(BOB_TYPE);
+	}
+
+	/**
+	 * The offhand arm's own hand: vanilla's own rod-line anchor, so the line is tied to the arm that
+	 * threw it rather than to a point in front of the eyes. It still runs out to wherever the
+	 * crosshair was pointing, which is what the server aimed the throw at.
+	 */
+	private static Vec3 handPosition(Entity shooter, RenderLevelStageEvent event) {
+		float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
+		Vec3 eye = shooter.getEyePosition(partial);
+
+		if (!(shooter instanceof Player player)) {
+			return eye.add(0.0D, -0.35D, 0.0D);
+		}
+
+		Minecraft client = Minecraft.getInstance();
+		// The offhand is the other side from the main arm.
+		int side = player.getMainArm() == HumanoidArm.RIGHT ? -1 : 1;
+
+		if (player == client.player && client.options.getCameraType().isFirstPerson()) {
+			double scale = 960.0D / Math.max(1, client.options.fov().get());
+			Vec3 offset = event.getCamera().getNearPlane()
+					.getPointOnPlane(side * 0.525F, -0.1F)
+					.scale(scale);
+
+			return eye.add(offset);
+		}
+
+		float yaw = Mth.lerp(partial, player.yBodyRotO, player.yBodyRot)
+				* (float) (Math.PI / 180.0D);
+		double sin = Mth.sin(yaw);
+		double cos = Mth.cos(yaw);
+		float scale = player.getScale();
+		double lateral = side * 0.35D * scale;
+		double forward = 0.8D * scale;
+		float crouch = player.isCrouching() ? -0.1875F : 0.0F;
+
+		return eye.add(-cos * lateral - sin * forward, crouch - 0.45D * scale,
+				-sin * lateral + cos * forward);
+	}
+
+	/**
+	 * A point on the line, from the bob ({@code f = 0}) to the hand ({@code f = 1}), sagging the way
+	 * vanilla's fishing line does.
+	 */
+	private static Vec3 sag(Vec3 bob, Vec3 hand, float f) {
+		double hang = (f * f + f) * 0.5D;
+
+		return new Vec3(bob.x + (hand.x - bob.x) * f,
+				bob.y + (hand.y - bob.y) * hang,
+				bob.z + (hand.z - bob.z) * f);
+	}
+
+	/** The fishing bob: a billboard quad off vanilla's own texture, facing the camera. */
+	private static void bob(VertexConsumer vertices, PoseStack pose, RenderLevelStageEvent event,
+			Vec3 at) {
+		pose.pushPose();
+		pose.translate(at.x, at.y, at.z);
+		pose.scale(0.5F, 0.5F, 0.5F);
+		pose.mulPose(event.getCamera().rotation());
+		PoseStack.Pose quad = pose.last();
+
+		bobVertex(vertices, quad, -0.5F, -0.5F, 0.0F, 1.0F);
+		bobVertex(vertices, quad, 0.5F, -0.5F, 1.0F, 1.0F);
+		bobVertex(vertices, quad, 0.5F, 0.5F, 1.0F, 0.0F);
+		bobVertex(vertices, quad, -0.5F, 0.5F, 0.0F, 0.0F);
+
+		pose.popPose();
+	}
+
+	private static void bobVertex(VertexConsumer vertices, PoseStack.Pose pose,
+			float x, float y, float u, float v) {
+		vertices.addVertex(pose, x, y, 0.0F)
+				.setColor(0xFFFFFFFF)
+				.setUv(u, v)
+				.setOverlay(OverlayTexture.NO_OVERLAY)
+				.setLight(LightTexture.FULL_BRIGHT)
+				.setNormal(pose, 0.0F, 1.0F, 0.0F);
+	}
+
+	private static void line(VertexConsumer vertices, PoseStack.Pose matrix, Vec3 from, Vec3 to) {
+		Vec3 direction = to.subtract(from);
+
+		if (direction.lengthSqr() < 1.0E-8D) {
+			return;
+		}
+
+		direction = direction.normalize();
+
+		for (Vec3 point : new Vec3[] { from, to }) {
+			vertices.addVertex(matrix, (float) point.x, (float) point.y, (float) point.z)
+					.setColor(LINE_COLOR)
+					.setNormal(matrix, (float) direction.x, (float) direction.y,
+							(float) direction.z);
+		}
+	}
+
+	/**
+	 * One thrown bob: where it was born, how long its flight lasts, and where it is going. Once the
+	 * winch is done it comes home over {@link #REEL_MILLIS}.
+	 */
+	private static final class Chain {
+		private final int target;
+		private final Vec3 point;
+		private final long bornAt;
+		private final long flightMillis;
+		private final long outUntil;
+		private long reelAt;
+		private Vec3 reelFrom;
+		private boolean reeling;
+
+		private Chain(int target, Vec3 point, long bornAt, long flightMillis, long outUntil) {
+			this.target = target;
+			this.point = point;
+			this.bornAt = bornAt;
+			this.flightMillis = flightMillis;
+			this.outUntil = outUntil;
+		}
+
+		/** Whatever it caught: an entity that is followed while it is being reeled, or a block. */
+		private Vec3 tip(ClientLevel level) {
+			if (target >= 0) {
+				Entity entity = level.getEntity(target);
+
+				if (entity != null) {
+					return entity.getBoundingBox().getCenter();
+				}
+			}
+
+			return point;
+		}
+
+		private void beginReel(long now) {
+			if (!reeling) {
+				reeling = true;
+				reelAt = now;
+			}
+		}
+
+		private boolean reeling() {
+			return reeling;
+		}
+
+		/** The bob's place on the line: flying out, held at the catch, or on its way home. */
+		private Vec3 bobAt(long now, Vec3 hand, Vec3 tip) {
+			long elapsed = now - bornAt;
+
+			if (elapsed < flightMillis) {
+				float flown = Mth.clamp(elapsed / (float) flightMillis, 0.0F, 1.0F);
+
+				return hand.add(tip.subtract(hand).scale(ease(flown)));
+			}
+
+			if (!reeling) {
+				if (now < outUntil) {
+					return tip;
+				}
+
+				// Never told the pull was over: the whiff has run its reach, so come home anyway.
+				beginReel(outUntil);
+			}
+
+			if (reelFrom == null) {
+				reelFrom = tip;
+			}
+
+			float reeled = Mth.clamp((now - reelAt) / (float) REEL_MILLIS, 0.0F, 1.0F);
+
+			return reelFrom.add(hand.subtract(reelFrom).scale(ease(reeled)));
+		}
+
+		private static float ease(float t) {
+			return 1.0F - (1.0F - t) * (1.0F - t);
+		}
+	}
+}

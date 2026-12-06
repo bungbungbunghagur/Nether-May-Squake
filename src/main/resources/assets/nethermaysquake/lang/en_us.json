@@ -1,0 +1,23 @@
+{
+	"config.nethermaysquake.title": "Nether May Squake",
+	"config.nethermaysquake.category.arms": "Arms & Parry",
+	"config.nethermaysquake.category.whiplash": "Whiplash",
+	"config.nethermaysquake.category.movement": "Movement",
+	"config.nethermaysquake.category.dash": "Dash",
+	"config.nethermaysquake.category.slide": "Slide",
+	"config.nethermaysquake.category.jump": "Jumping",
+	"config.nethermaysquake.category.wall": "Wall Jumping",
+	"config.nethermaysquake.category.slam": "Slam",
+	"config.nethermaysquake.category.survival": "Survival",
+	"config.nethermaysquake.category.water": "Water",
+	"config.nethermaysquake.category.sounds": "Sounds",
+
+	"config.nethermaysquake.water.removePhysics": "Remove water physics",
+	"config.nethermaysquake.water.removePhysics.tooltip": "Players are not affected by water at all: no swimming, no buoyancy, no slow-down. Water becomes ordinary air with its own, lighter gravity.",
+	"config.nethermaysquake.water.noDrowning": "Remove drowning",
+	"config.nethermaysquake.water.noDrowning.tooltip": "Players never drown: the air bar is kept full. The underwater HUD and the bubbles are untouched.",
+	"config.nethermaysquake.water.gravity": "Water gravity",
+	"config.nethermaysquake.water.gravity.tooltip": "Blocks per tick squared that pull you down in water. Vanilla air is 0.08.",
+	"config.nethermaysquake.water.bounce": "Slide bounces on water",
+	"config.nethermaysquake.water.bounce.tooltip": "A slide skips off the water surface instead of sinking into it."
+}

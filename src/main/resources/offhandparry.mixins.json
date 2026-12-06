@@ -1,0 +1,18 @@
+{
+	"required": true,
+	"package": "com.offhandparry.mixin",
+	"compatibilityLevel": "JAVA_21",
+	"mixins": [
+		"PlayerEntityMixin",
+		"ProjectileEntityMixin",
+		"ServerWorldMixin"
+	],
+	"client": [
+		"ItemInHandRendererAccess",
+		"LivingEntityRendererAccessor",
+		"MinecraftMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

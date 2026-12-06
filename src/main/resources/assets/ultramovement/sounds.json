@@ -1,0 +1,52 @@
+{
+  "dash": {
+    "sounds": [
+      "ultramovement:dash"
+    ]
+  },
+  "jump": {
+    "sounds": [
+      "ultramovement:jump"
+    ]
+  },
+  "wall_jump": {
+    "sounds": [
+      "ultramovement:wall_jump"
+    ]
+  },
+  "wall_jump_max": {
+    "sounds": [
+      "ultramovement:wall_jump_max"
+    ]
+  },
+  "slide_loop": {
+    "sounds": [
+      "ultramovement:slide_loop"
+    ]
+  },
+  "wall_slide_loop": {
+    "sounds": [
+      "ultramovement:wall_slide_loop"
+    ]
+  },
+  "slam_air": {
+    "sounds": [
+      "ultramovement:slam_air"
+    ]
+  },
+  "slam_land": {
+    "sounds": [
+      "ultramovement:slam_land"
+    ]
+  },
+  "robot_jump": {
+    "sounds": [
+      "ultramovement:robot_jump"
+    ]
+  },
+  "jarmo_jump": {
+    "sounds": [
+      "ultramovement:jarmo_jump"
+    ]
+  }
+}

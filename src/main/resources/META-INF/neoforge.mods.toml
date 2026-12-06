@@ -1,0 +1,45 @@
+modLoader = "javafml"
+loaderVersion = "[4,)"
+license = "MIT"
+
+[[mods]]
+modId = "nethermaysquake"
+version = "${version}"
+displayName = "Nether May Squake"
+authors = "Nether May Squake"
+description = '''
+ULTRAKILL style arms and movement in one mod.
+
+ULTRA Arms: parry incoming projectiles and melee attacks by throwing your offhand out (default key: G, works with an empty offhand). Every mob projectile is telegraphed by a parryable icon and a cue sound at the shooter's eye height right before it is fired. The Feedbacker and the Knuckleblaster are both here: swap between them (default key: V) or give each arm its own punch key. The Knuckleblaster hits for less and knocks a raised shield open; hold the punch for 0.7s and its fist stays out, then blasts a shockwave that throws projectiles back before the arm reloads. The Whiplash throws a spear that latches on and reels you in, or reels the catch to you.
+
+UltraMovement: dashes with i-frames, infinite slides, wall jumps, slams and blood healing, tuned to ULTRAKILL's movement.
+
+Both halves share one config file (config/nethermaysquake-common.toml) and one settings screen. Cloth Config is optional: install it for the in-game screen, or edit the file by hand.
+'''
+
+[[mixins]]
+config = "offhandparry.mixins.json"
+
+[[mixins]]
+config = "ultramovement.mixins.json"
+
+[[dependencies.nethermaysquake]]
+modId = "neoforge"
+type = "required"
+versionRange = "[21.1.0,)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.nethermaysquake]]
+modId = "minecraft"
+type = "required"
+versionRange = "[1.21.1,1.21.2)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.nethermaysquake]]
+modId = "cloth_config"
+type = "optional"
+versionRange = "[15.0.0,)"
+ordering = "NONE"
+side = "CLIENT"
