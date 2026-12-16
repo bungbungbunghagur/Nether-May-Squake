@@ -23,6 +23,9 @@ config = "offhandparry.mixins.json"
 [[mixins]]
 config = "ultramovement.mixins.json"
 
+[[mixins]]
+config = "belowland_compat.mixins.json"
+
 [[dependencies.nethermaysquake]]
 modId = "neoforge"
 type = "required"
@@ -43,3 +46,4 @@ type = "optional"
 versionRange = "[15.0.0,)"
 ordering = "NONE"
 side = "CLIENT"
+

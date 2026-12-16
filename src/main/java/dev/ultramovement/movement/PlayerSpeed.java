@@ -31,5 +31,13 @@ public final class PlayerSpeed {
         if (speed != null && speed.getModifier(WALK_SPEED_ID) != null) {
             speed.removeModifier(WALK_SPEED_ID);
         }
+
+        // Stepping up a block instead of being stopped dead by it: vanilla players manage 0.6,
+        // which is less than a full block. Setting it on both sides keeps the client and the
+        // server agreeing about where the player can walk.
+        AttributeInstance step = player.getAttribute(Attributes.STEP_HEIGHT);
+        if (step != null && step.getBaseValue() != config.stepHeight) {
+            step.setBaseValue(config.stepHeight);
+        }
     }
 }

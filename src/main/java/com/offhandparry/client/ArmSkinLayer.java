@@ -19,8 +19,8 @@ import net.minecraft.world.entity.player.PlayerModelPart;
  * the player's own skin.
  *
  * <p>The original arm is hidden while the player is drawn (see the render events), so this is the
- * arm itself rather than a shell around it. The sleeve is hidden with it, since it is drawn a
- * quarter block over the arm and would swallow the skin entirely.</p>
+ * arm itself rather than a shell around it. The player's own sleeve is hidden with it, and the
+ * arm skin draws its own outer layer in its place.</p>
  */
 public final class ArmSkinLayer extends RenderLayer<AbstractClientPlayer, PlayerModel<AbstractClientPlayer>> {
 	public ArmSkinLayer(RenderLayerParent<AbstractClientPlayer, PlayerModel<AbstractClientPlayer>> parent) {
@@ -53,7 +53,7 @@ public final class ArmSkinLayer extends RenderLayer<AbstractClientPlayer, Player
 		ArmType type = ArmClientState.of(player.getUUID());
 
 		ArmSkinRenderer.render(pose, buffers, light, arm(getParentModel(), side),
-				ArmTextures.of(type, slim));
+				sleeve(getParentModel(), side), ArmTextures.of(type, slim));
 	}
 
 	/** Puts the model's arm parts back the way the player's own render expects them. */

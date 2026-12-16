@@ -4,9 +4,10 @@ package com.nethermaysquake.config;
  * The movement half of the config, as plain fields the movement code reads every tick.
  *
  * <p>The toml file is still the one source of truth: this class mirrors the {@code [movement]},
- * {@code [dash]}, {@code [slide]}, {@code [wall_jump]}, {@code [slam]}, {@code [survival]} and
- * {@code [sounds]} sections of {@link NetherMaySquakeConfig} into typed fields, refreshed whenever
- * the config loads or reloads, and written back when the settings screen saves.</p>
+ * {@code [dash]}, {@code [slide]}, {@code [wall_jump]}, {@code [slam]}, {@code [survival]},
+ * {@code [water]}, {@code [sounds]} and {@code [hud]} sections of {@link NetherMaySquakeConfig}
+ * into typed fields, refreshed whenever the config loads or reloads, and written back when the
+ * settings screen saves.</p>
  */
 public final class MovementConfig {
 	private static final MovementConfig INSTANCE = new MovementConfig();
@@ -19,8 +20,14 @@ public final class MovementConfig {
 	 * Multiple of vanilla walking speed (vanilla is about 4.3 blocks a second), so 2.3 walks
 	 * at roughly 10 blocks a second. Walking is driven directly, so this is exact.
 	 */
-	public double walkSpeedMultiplier = 2.3;
+	public double walkSpeedMultiplier = 3.0;
 	public boolean allowSprinting = false;
+	/** How high a block a player can walk up; vanilla players manage 0.6. */
+	public double stepHeight = 1.25;
+	/** On by default: nothing outruns the cap unless you turn it off. */
+	public boolean speedCapEnabled = true;
+	/** Horizontal speed limit, in blocks a second, when the cap is on. */
+	public double speedCap = 30.0;
 
 	// Dash
 	public boolean dashEnabled = true;
@@ -33,11 +40,12 @@ public final class MovementConfig {
 	public int dashLongJumpWindowTicks = 12;
 
 	// Jumping
-	public double jumpBoost = 1.3;
+	/** Vanilla's 0.42 jump clears 1.25 blocks; 1.4133 of this is a 2.5 block jump. */
+	public double jumpBoost = 1.4133;
 
 	// Slide
 	public boolean slideEnabled = true;
-	public double slideSpeed = 0.6;
+	public double slideSpeed = 0.9;
 	public double slideJumpBoost = 1.25;
 
 	// Wall jumping
@@ -51,16 +59,16 @@ public final class MovementConfig {
 	// Slam
 	public boolean slamEnabled = true;
 	public double slamSpeed = 1.6;
-	public int slamJumpWindowTicks = 12;
+	public int slamJumpWindowTicks = 18;
 	/** Height in blocks of a slam jump before any multiplier; everything scales this. */
 	public double slamJumpHeight = 2.0;
 	/** Minimum slam jump multiplier, before any time spent in the slam. */
-	public double slamJumpBaseMultiplier = 2.0;
+	public double slamJumpBaseMultiplier = 6.0;
 	/** Extra multiplier for every tick spent in the slam: the longer the slam, the higher. */
 	public double slamJumpPerTick = 0.03;
-	public double slamJumpMaxMultiplier = 4.0;
+	public double slamJumpMaxMultiplier = 12.0;
 	/** Every wall jump taken while slamming multiplies the slam storage by this. */
-	public double slamWallJumpMultiplier = 2.0;
+	public double slamWallJumpMultiplier = 3.5;
 	public int slamChargeMaxTicks = 200;
 	public double slamDamage = 6.0;
 	public double slamDamagePerTick = 0.05;
@@ -88,6 +96,11 @@ public final class MovementConfig {
 	public boolean robotJumpSound = false;
 	public boolean jarmoJumpSound = false;
 
+	// HUD
+	public boolean hideHungerBar = true;
+	/** Quake's centred viewmodel: the main hand is drawn in the middle of the screen. */
+	public boolean centerMainHand = false;
+
 	private MovementConfig() {
 	}
 
@@ -110,6 +123,9 @@ public final class MovementConfig {
 		INSTANCE.walkSpeedMultiplier = NetherMaySquakeConfig.WALK_SPEED_MULTIPLIER.get();
 		INSTANCE.allowSprinting = NetherMaySquakeConfig.ALLOW_SPRINTING.get();
 		INSTANCE.jumpBoost = NetherMaySquakeConfig.JUMP_BOOST.get();
+		INSTANCE.stepHeight = NetherMaySquakeConfig.STEP_HEIGHT.get();
+		INSTANCE.speedCapEnabled = NetherMaySquakeConfig.SPEED_CAP_ENABLED.get();
+		INSTANCE.speedCap = NetherMaySquakeConfig.SPEED_CAP.get();
 
 		INSTANCE.dashEnabled = NetherMaySquakeConfig.DASH_ENABLED.get();
 		INSTANCE.maxDashes = NetherMaySquakeConfig.MAX_DASHES.get();
@@ -163,6 +179,9 @@ public final class MovementConfig {
 		INSTANCE.robotJumpSound = NetherMaySquakeConfig.ROBOT_JUMP_SOUND.get();
 		INSTANCE.jarmoJumpSound = NetherMaySquakeConfig.JARMO_JUMP_SOUND.get();
 
+		INSTANCE.hideHungerBar = NetherMaySquakeConfig.HIDE_HUNGER_BAR.get();
+		INSTANCE.centerMainHand = NetherMaySquakeConfig.CENTER_MAIN_HAND.get();
+
 		INSTANCE.sanitize();
 		synced = true;
 	}
@@ -178,6 +197,9 @@ public final class MovementConfig {
 		NetherMaySquakeConfig.WALK_SPEED_MULTIPLIER.set(INSTANCE.walkSpeedMultiplier);
 		NetherMaySquakeConfig.ALLOW_SPRINTING.set(INSTANCE.allowSprinting);
 		NetherMaySquakeConfig.JUMP_BOOST.set(INSTANCE.jumpBoost);
+		NetherMaySquakeConfig.STEP_HEIGHT.set(INSTANCE.stepHeight);
+		NetherMaySquakeConfig.SPEED_CAP_ENABLED.set(INSTANCE.speedCapEnabled);
+		NetherMaySquakeConfig.SPEED_CAP.set(INSTANCE.speedCap);
 
 		NetherMaySquakeConfig.DASH_ENABLED.set(INSTANCE.dashEnabled);
 		NetherMaySquakeConfig.MAX_DASHES.set(INSTANCE.maxDashes);
@@ -231,6 +253,9 @@ public final class MovementConfig {
 		NetherMaySquakeConfig.ROBOT_JUMP_SOUND.set(INSTANCE.robotJumpSound);
 		NetherMaySquakeConfig.JARMO_JUMP_SOUND.set(INSTANCE.jarmoJumpSound);
 
+		NetherMaySquakeConfig.HIDE_HUNGER_BAR.set(INSTANCE.hideHungerBar);
+		NetherMaySquakeConfig.CENTER_MAIN_HAND.set(INSTANCE.centerMainHand);
+
 		NetherMaySquakeConfig.save();
 
 		// Re-read, so the fields hold exactly what the file now says.
@@ -240,8 +265,8 @@ public final class MovementConfig {
 	public void sanitize() {
 		walkSpeedMultiplier = clamp(walkSpeedMultiplier, 0.5, 6.0);
 		slamJumpHeight = clamp(slamJumpHeight, 0.5, 30.0);
-		slamJumpBaseMultiplier = clamp(slamJumpBaseMultiplier, 1.0, 10.0);
-		slamJumpMaxMultiplier = clamp(slamJumpMaxMultiplier, 1.0, 20.0);
+		slamJumpBaseMultiplier = clamp(slamJumpBaseMultiplier, 1.0, 20.0);
+		slamJumpMaxMultiplier = clamp(slamJumpMaxMultiplier, 1.0, 40.0);
 		slamWallJumpMultiplier = clamp(slamWallJumpMultiplier, 1.0, 10.0);
 		maxDashes = clampInt(maxDashes, 0, 10);
 		dashSpeed = clamp(dashSpeed, 0.1, 5.0);
@@ -251,6 +276,8 @@ public final class MovementConfig {
 		dashLongJumpBoost = clamp(dashLongJumpBoost, 1.0, 4.0);
 		dashLongJumpWindowTicks = clampInt(dashLongJumpWindowTicks, 0, 100);
 		jumpBoost = clamp(jumpBoost, 1.0, 3.0);
+		stepHeight = clamp(stepHeight, 0.0, 2.0);
+		speedCap = clamp(speedCap, 1.0, 200.0);
 		slideSpeed = clamp(slideSpeed, 0.05, 3.0);
 		slideJumpBoost = clamp(slideJumpBoost, 1.0, 4.0);
 		maxWallJumps = clampInt(maxWallJumps, 0, 20);

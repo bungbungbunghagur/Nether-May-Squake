@@ -1,0 +1,130 @@
+package dev.ultramovement.combat;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+import com.nethermaysquake.NetherMaySquake;
+import com.offhandparry.OffhandParry;
+import com.offhandparry.parry.ParryManager;
+
+import dev.ultramovement.net.MaceHitPayload;
+
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
+import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
+
+/**
+ * A mace is swung with the whole body behind it, so every swing lands with the player's speed in it:
+ * horizontal and vertical alike, because a slide, a long jump, a fall and a slam all bring their own
+ * weight. At a walk a mace already hits for several times a standing swing; sliding into a mob at
+ * full speed multiplies it again.
+ *
+ * <p>Downward speed counts for less than horizontal or upward speed, so a slam no longer turns the
+ * mace into a one-hit kill on everything. There is still no ceiling on the other directions: the
+ * faster the player is moving the harder it hits.</p>
+ *
+ * <p>A landed mace hit on a mob is also the ULTRAKILL jackhammer: the client gets a hit-stop, then a
+ * wind burst along the camera, and the clink sound plays at the target.</p>
+ */
+@EventBusSubscriber(modid = NetherMaySquake.MOD_ID)
+public final class MaceSpeedDamage {
+	/** Extra damage per block a tick of movement: a walk is about 3x a standing hit. */
+	private static final double DAMAGE_PER_BLOCK_PER_TICK = 3.0D;
+	/**
+	 * Downward speed is counted at this fraction, so slams multiply the mace far less than
+	 * horizontal or upward speed. Vanilla already adds the fall bonus; this keeps a slam from
+	 * four-shotting a Warden while still making it hit harder than a standing swing.
+	 */
+	private static final double DOWNWARD_SPEED_SCALE = 0.15D;
+	/** How long a recent mace hit suppresses the slam impact that would double-hit. */
+	private static final int SLAM_SUPPRESS_TICKS = 3;
+	/** Last game time each player landed a mace hit on a mob. */
+	private static final Map<UUID, Long> LAST_MACE_HIT = new HashMap<>();
+
+	private MaceSpeedDamage() {
+	}
+
+	@SubscribeEvent
+	public static void onIncomingDamage(LivingIncomingDamageEvent event) {
+		// Only the player's own mace swing: their shots and other damage are left alone.
+		if (!(event.getSource().getEntity() instanceof ServerPlayer player)
+				|| !(event.getSource().getDirectEntity() instanceof Player)
+				|| !event.getSource().is(DamageTypeTags.IS_PLAYER_ATTACK)
+				|| !player.getMainHandItem().is(Items.MACE)) {
+			return;
+		}
+
+		// Horizontal and upward speed count in full; downward slam speed counts for less.
+		Vec3 velocity = player.getDeltaMovement();
+		double upOrHorizontal = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z
+				+ Math.max(0.0D, velocity.y) * Math.max(0.0D, velocity.y));
+		double downward = Math.max(0.0D, -velocity.y) * DOWNWARD_SPEED_SCALE;
+		double speed = upOrHorizontal + downward;
+
+		if (speed > 1.0E-4D) {
+			event.setAmount((float) (event.getAmount()
+					* (1.0D + speed * DAMAGE_PER_BLOCK_PER_TICK)));
+		}
+	}
+
+	/**
+	 * A mace hit that actually landed on a mob: play the clink at the target, freeze the client for
+	 * the hit-stop, and let it fire the wind burst after the freeze. The client also clears any slam
+	 * state so the same swing cannot land a slam impact as well.
+	 */
+	@SubscribeEvent
+	public static void onDamagePost(LivingDamageEvent.Post event) {
+		if (event.getNewDamage() <= 0.0F) {
+			return;
+		}
+		if (!(event.getEntity() instanceof LivingEntity target) || target instanceof Player) {
+			return;
+		}
+		Entity attacker = event.getSource().getEntity();
+		if (!(attacker instanceof ServerPlayer player)
+				|| !(event.getSource().getDirectEntity() instanceof Player)
+				|| !event.getSource().is(DamageTypeTags.IS_PLAYER_ATTACK)
+				|| !player.getMainHandItem().is(Items.MACE)) {
+			return;
+		}
+
+		long now = player.level().getGameTime();
+		Long last = LAST_MACE_HIT.get(player.getUUID());
+		if (last != null && last == now) {
+			// One swing that touched several mobs still makes one wind burst.
+			return;
+		}
+		LAST_MACE_HIT.put(player.getUUID(), now);
+
+		if (!(target.level() instanceof ServerLevel level)) {
+			return;
+		}
+
+		level.playSound(null, target.getX(), target.getEyeY(), target.getZ(),
+				OffhandParry.WHIPLASH_CLINK.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
+		PacketDistributor.sendToPlayer(player,
+				new MaceHitPayload(target.getX(), target.getEyeY(), target.getZ()));
+		ParryManager.freezeForMaceHit(player);
+	}
+
+	public static boolean wasMaceHitRecently(ServerPlayer player, int ticks) {
+		Long last = LAST_MACE_HIT.get(player.getUUID());
+		return last != null && player.level().getGameTime() - last <= ticks;
+	}
+
+	public static void clear() {
+		LAST_MACE_HIT.clear();
+	}
+}

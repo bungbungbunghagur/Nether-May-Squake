@@ -21,7 +21,17 @@ public abstract class PlayerEntityMixin {
 			CallbackInfoReturnable<Boolean> cir) {
 		Player self = (Player) (Object) this;
 
-		if (!(self instanceof ServerPlayer player) || !ParryManager.isParrying(player)) {
+		if (!(self instanceof ServerPlayer player)) {
+			return;
+		}
+
+		// A belowland instant kill that hits again on the next tick stays parried for a moment.
+		if (ParryManager.tryBelowlandAfterglow(player, source)) {
+			cir.setReturnValue(false);
+			return;
+		}
+
+		if (!ParryManager.isParrying(player)) {
 			return;
 		}
 
@@ -47,6 +57,12 @@ public abstract class PlayerEntityMixin {
 
 		if (source.getDirectEntity() instanceof LivingEntity attacker
 				&& ParryManager.tryDeflectMelee(player, attacker, amount)) {
+			cir.setReturnValue(false);
+			return;
+		}
+
+		// Belowland's instant-kill and death-cutscene attacks, including those with no attacker.
+		if (ParryManager.tryDeflectBelowland(player, source, amount)) {
 			cir.setReturnValue(false);
 		}
 	}

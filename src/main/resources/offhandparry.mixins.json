@@ -3,14 +3,17 @@
 	"package": "com.offhandparry.mixin",
 	"compatibilityLevel": "JAVA_21",
 	"mixins": [
+		"CreeperMixin",
 		"PlayerEntityMixin",
 		"ProjectileEntityMixin",
 		"ServerWorldMixin"
 	],
 	"client": [
+		"CenteredMainHandMixin",
 		"ItemInHandRendererAccess",
 		"LivingEntityRendererAccessor",
-		"MinecraftMixin"
+		"MinecraftMixin",
+		"MouseHandlerAccessor"
 	],
 	"injectors": {
 		"defaultRequire": 1

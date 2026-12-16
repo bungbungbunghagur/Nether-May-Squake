@@ -1,0 +1,12 @@
+{
+  "required": false,
+  "package": "com.nethermaysquake.compat.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "plugin": "com.nethermaysquake.compat.BelowlandMixinPlugin",
+  "mixins": [
+    "BelowlandStardialMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

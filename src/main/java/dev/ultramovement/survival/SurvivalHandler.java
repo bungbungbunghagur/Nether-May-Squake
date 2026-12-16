@@ -2,6 +2,7 @@ package dev.ultramovement.survival;
 
 import com.nethermaysquake.NetherMaySquake;
 import dev.ultramovement.UltraDamageTypes;
+import dev.ultramovement.ModSounds;
 import dev.ultramovement.UltraMovement;
 import dev.ultramovement.compat.StyleMeterCompat;
 import com.nethermaysquake.config.MovementConfig;
@@ -10,6 +11,7 @@ import dev.ultramovement.movement.SlidePose;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
@@ -17,6 +19,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.food.FoodData;
 import net.minecraft.world.level.GameRules;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
@@ -77,6 +80,10 @@ public final class SurvivalHandler {
         if (!config.slamEnabled || config.slamDamage <= 0.0) {
             return;
         }
+        // A mace hit clears the slam state and is the hit; do not add a slam impact on top.
+        if (dev.ultramovement.combat.MaceSpeedDamage.wasMaceHitRecently(player, 3)) {
+            return;
+        }
         double radius = config.slamImpactRadius;
         float damage = (float) Math.min(config.slamDamageMax,
                 config.slamDamage + Math.max(0, chargeTicks) * config.slamDamagePerTick);
@@ -129,16 +136,31 @@ public final class SurvivalHandler {
         if (!(event.getSource().getEntity() instanceof ServerPlayer player)) {
             return;
         }
-        // Measured between hitboxes, and never shorter than the player's own melee reach: a hit
-        // that landed at arm's length has to count, which a raw 2 block gap from the feet did not.
-        double reach = Math.max(config.bloodHealRadius, player.entityInteractionRange());
-        if (!player.getBoundingBox().inflate(reach).intersects(mob.getBoundingBox())) {
+        // The heal starts on the mob and reaches out in a circle of bloodHealRadius blocks around
+        // it: it is the mob's body that decides the range, not the player's arm.
+        if (gapBetween(mob.getBoundingBox(), player.getBoundingBox()) > config.bloodHealRadius) {
+            return;
+        }
+        // Already at full health: there is nothing to heal, so no heal sound either.
+        if (player.getHealth() >= player.getMaxHealth()) {
             return;
         }
         float heal = (float) Math.min(config.bloodHealMax, damage * config.bloodHealMultiplier);
         if (heal > 0.0f) {
             player.heal(heal);
+            if (config.soundsEnabled) {
+                player.level().playSound(null, player.getX(), player.getY(), player.getZ(),
+                        ModSounds.HP_GET.get(), SoundSource.PLAYERS, 0.8f, 1.0f);
+            }
         }
+    }
+
+    /** Straight-line gap between two hitboxes, in blocks: zero when they touch or overlap. */
+    private static double gapBetween(AABB a, AABB b) {
+        double dx = Math.max(0.0, Math.max(a.minX - b.maxX, b.minX - a.maxX));
+        double dy = Math.max(0.0, Math.max(a.minY - b.maxY, b.minY - a.maxY));
+        double dz = Math.max(0.0, Math.max(a.minZ - b.maxZ, b.minZ - a.maxZ));
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
     @SubscribeEvent

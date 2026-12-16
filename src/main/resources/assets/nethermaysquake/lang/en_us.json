@@ -11,6 +11,12 @@
 	"config.nethermaysquake.category.survival": "Survival",
 	"config.nethermaysquake.category.water": "Water",
 	"config.nethermaysquake.category.sounds": "Sounds",
+	"config.nethermaysquake.category.hud": "HUD",
+
+	"config.nethermaysquake.hud.hideHunger": "Remove hunger bar",
+	"config.nethermaysquake.hud.hideHunger.tooltip": "The hunger bar is not drawn. Air bubbles move up into the space it leaves.",
+	"config.nethermaysquake.hud.centerHand": "Centre the main hand",
+	"config.nethermaysquake.hud.centerHand.tooltip": "Draw the first-person main hand in the middle of the screen, Quake style. Off by default.",
 
 	"config.nethermaysquake.water.removePhysics": "Remove water physics",
 	"config.nethermaysquake.water.removePhysics.tooltip": "Players are not affected by water at all: no swimming, no buoyancy, no slow-down. Water becomes ordinary air with its own, lighter gravity.",

@@ -39,6 +39,31 @@
       "ultramovement:slam_land"
     ]
   },
+  "landing": {
+    "sounds": [
+      "ultramovement:landing"
+    ]
+  },
+  "long_jump": {
+    "sounds": [
+      "ultramovement:long_jump"
+    ]
+  },
+  "out_of_dash": {
+    "sounds": [
+      "ultramovement:out_of_dash"
+    ]
+  },
+  "hp_get": {
+    "sounds": [
+      "ultramovement:hp_get"
+    ]
+  },
+  "hurt": {
+    "sounds": [
+      "ultramovement:hurt"
+    ]
+  },
   "robot_jump": {
     "sounds": [
       "ultramovement:robot_jump"

@@ -6,19 +6,25 @@ import java.util.Map;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.offhandparry.OffhandParry;
 import com.offhandparry.arm.ArmType;
 import com.offhandparry.net.WhiplashSpawnPayload;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
@@ -62,7 +68,7 @@ public final class WhiplashClient {
 
 		// Only the local player's throw drives the first-person arm out.
 		if (client.player != null && payload.shooter() == client.player.getId()) {
-			OffhandParryClient.onWhiplashChain(payload.end(), payload.durationMillis());
+			OffhandParryClient.onWhiplashChain(payload.end(), payload.attached(), payload.durationMillis());
 		}
 
 		if (payload.end()) {
@@ -70,16 +76,26 @@ public final class WhiplashClient {
 
 			if (chain != null) {
 				chain.beginReel(System.currentTimeMillis());
+				// The winch has the spear: the throw sound stops here rather than running on.
+				chain.stopThrowSound(client);
 			}
 
 			return;
 		}
 
 		long now = System.currentTimeMillis();
-		CHAINS.put(payload.shooter(), new Chain(payload.target(),
+		Chain chain = new Chain(payload.target(),
 				new Vec3(payload.x(), payload.y(), payload.z()),
 				now, Math.max(1L, payload.flightMillis()),
-				now + payload.durationMillis()));
+				now + payload.durationMillis());
+
+		CHAINS.put(payload.shooter(), chain);
+
+		Entity shooter = client.level == null ? null : client.level.getEntity(payload.shooter());
+
+		if (shooter != null) {
+			chain.startThrowSound(client, shooter);
+		}
 	}
 
 	/** The thrower cut the whiplash: the bob goes now, without the reel home. */
@@ -87,7 +103,11 @@ public final class WhiplashClient {
 		Minecraft client = Minecraft.getInstance();
 
 		if (client.player != null) {
-			CHAINS.remove(client.player.getId());
+			Chain chain = CHAINS.remove(client.player.getId());
+
+			if (chain != null) {
+				chain.stopThrowSound(client);
+			}
 		}
 	}
 
@@ -98,16 +118,24 @@ public final class WhiplashClient {
 		}
 
 		long now = System.currentTimeMillis();
+		Minecraft client = Minecraft.getInstance();
 		Iterator<Map.Entry<Integer, Chain>> chains = CHAINS.entrySet().iterator();
-		ClientLevel level = Minecraft.getInstance().level;
+		ClientLevel level = client.level;
 
 		while (chains.hasNext()) {
 			Map.Entry<Integer, Chain> entry = chains.next();
 			Chain chain = entry.getValue();
 			Entity shooter = level == null ? null : level.getEntity(entry.getKey());
 
+			// The spear has reached whatever it was thrown at, so the throw is over and the winch
+			// takes it from here - a whiff reels home from the same moment.
+			if (chain.flightOver(now)) {
+				chain.stopThrowSound(client);
+			}
+
 			if (shooter == null || (chain.reeling() && now > chain.reelAt + REEL_MILLIS)
 					|| now > chain.outUntil + REEL_MILLIS + 1000L) {
+				chain.stopThrowSound(client);
 				chains.remove();
 			}
 		}
@@ -201,7 +229,8 @@ public final class WhiplashClient {
 		float scale = player.getScale();
 		double lateral = side * 0.35D * scale;
 		double forward = 0.8D * scale;
-		float crouch = player.isCrouching() ? -0.1875F : 0.0F;
+		// The real pose, not the slide's dummy crouch: a slide must not drop the hand.
+		float crouch = player.getPose() == Pose.CROUCHING ? -0.1875F : 0.0F;
 
 		return eye.add(-cos * lateral - sin * forward, crouch - 0.45D * scale,
 				-sin * lateral + cos * forward);
@@ -273,6 +302,10 @@ public final class WhiplashClient {
 		private final long bornAt;
 		private final long flightMillis;
 		private final long outUntil;
+		/** When the spear stops flying out, which is also when it stops sounding. */
+		private final long flightOverAt;
+		/** The throw's own sound, held so the reel can cut it short. */
+		private SoundInstance throwSound;
 		private long reelAt;
 		private Vec3 reelFrom;
 		private boolean reeling;
@@ -283,6 +316,44 @@ public final class WhiplashClient {
 			this.bornAt = bornAt;
 			this.flightMillis = flightMillis;
 			this.outUntil = outUntil;
+			this.flightOverAt = bornAt + flightMillis;
+		}
+
+		/**
+		 * The throw, heard from wherever the thrower is. It is started here rather than on the server
+		 * so it can be stopped the moment the spear is pulled back, instead of playing on over the
+		 * reel for the length of the sound.
+		 */
+		private void startThrowSound(Minecraft client, Entity shooter) {
+			SoundInstance sound = new SimpleSoundInstance(
+					OffhandParry.WHIPLASH_THROW.get().getLocation(),
+					SoundSource.PLAYERS,
+					1.0F,
+					1.0F,
+					RandomSource.create(),
+					false,
+					0,
+					SoundInstance.Attenuation.LINEAR,
+					shooter.getX(),
+					shooter.getY(),
+					shooter.getZ(),
+					false
+			);
+
+			client.getSoundManager().play(sound);
+			throwSound = sound;
+		}
+
+		private void stopThrowSound(Minecraft client) {
+			if (throwSound != null) {
+				client.getSoundManager().stop(throwSound);
+				throwSound = null;
+			}
+		}
+
+		/** True once the spear has arrived: the pull, and the reel of a whiff, start from here. */
+		private boolean flightOver(long now) {
+			return now >= flightOverAt;
 		}
 
 		/** Whatever it caught: an entity that is followed while it is being reeled, or a block. */

@@ -4,7 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.model.HumanoidModel;
+import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelLayerLocation;
 import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.model.geom.ModelPart;
@@ -24,8 +24,8 @@ import net.minecraft.world.entity.player.Player;
  * it: no gap, no z-fighting, and the size is exactly the player's own.</p>
  */
 public final class ArmSkinRenderer {
-	private static HumanoidModel<Player> wideModel;
-	private static HumanoidModel<Player> slimModel;
+	private static PlayerModel<Player> wideModel;
+	private static PlayerModel<Player> slimModel;
 
 	private ArmSkinRenderer() {
 	}
@@ -54,8 +54,9 @@ public final class ArmSkinRenderer {
 		pose.mulPose(Axis.YP.rotationDegrees(f * -135.0F));
 		pose.translate(f * 5.6F, 0.0F, 0.0F);
 
-		HumanoidModel<Player> model = model(slimArm);
-		render(pose, buffers, light, right ? model.rightArm : model.leftArm, texture);
+		PlayerModel<Player> model = model(slimArm);
+		render(pose, buffers, light, right ? model.rightArm : model.leftArm,
+				right ? model.rightSleeve : model.leftSleeve, texture);
 	}
 
 	/**
@@ -66,38 +67,48 @@ public final class ArmSkinRenderer {
 	 * that is not visible, which would otherwise leave the player with no arm at all.</p>
 	 */
 	public static void render(PoseStack pose, MultiBufferSource buffers, int light, ModelPart arm,
-			ResourceLocation texture) {
-		boolean visible = arm.visible;
-		arm.visible = true;
-		arm.render(pose, buffers.getBuffer(RenderType.entityCutoutNoCull(texture)), light,
-				OverlayTexture.NO_OVERLAY);
-		arm.visible = visible;
+			ModelPart sleeve, ResourceLocation texture) {
+		renderPart(pose, buffers, light, arm, texture);
+		// The arm skin's own outer layer (its sleeve): skins keep a second layer on these UVs, and
+		// without drawing it the arm looks flat next to the player's own skin.
+		renderPart(pose, buffers, light, sleeve, texture);
 	}
 
-	private static HumanoidModel<Player> model(boolean slimArm) {
+	private static void renderPart(PoseStack pose, MultiBufferSource buffers, int light, ModelPart part,
+			ResourceLocation texture) {
+		boolean visible = part.visible;
+		part.visible = true;
+		part.render(pose, buffers.getBuffer(RenderType.entityCutoutNoCull(texture)), light,
+				OverlayTexture.NO_OVERLAY);
+		part.visible = visible;
+	}
+
+	private static PlayerModel<Player> model(boolean slimArm) {
 		if (slimArm) {
 			if (slimModel == null) {
-				slimModel = bake(ModelLayers.PLAYER_SLIM);
+				slimModel = bake(ModelLayers.PLAYER_SLIM, true);
 			}
 
 			return slimModel;
 		}
 
 		if (wideModel == null) {
-			wideModel = bake(ModelLayers.PLAYER);
+			wideModel = bake(ModelLayers.PLAYER, false);
 		}
 
 		return wideModel;
 	}
 
-	private static HumanoidModel<Player> bake(ModelLayerLocation layer) {
-		HumanoidModel<Player> model =
-				new HumanoidModel<>(Minecraft.getInstance().getEntityModels().bakeLayer(layer));
+	private static PlayerModel<Player> bake(ModelLayerLocation layer, boolean slim) {
+		PlayerModel<Player> model = new PlayerModel<>(
+				Minecraft.getInstance().getEntityModels().bakeLayer(layer), slim);
 
-		// Only an arm is ever drawn from this model; the part has to be visible to render at all.
+		// Only an arm and its sleeve are ever drawn; a part has to be visible to render at all.
 		model.setAllVisible(false);
 		model.rightArm.visible = true;
 		model.leftArm.visible = true;
+		model.rightSleeve.visible = true;
+		model.leftSleeve.visible = true;
 
 		return model;
 	}

@@ -11,7 +11,7 @@ import net.minecraft.network.chat.Component;
 
 /**
  * The mod's one settings screen: the arms and whiplash settings from ULTRA Arms, then the movement,
- * dash, slide, wall jump, slam, survival and sound settings from UltraMovement.
+ * dash, slide, wall jump, slam, survival, water, sound and HUD settings.
  *
  * <p>Only ever touched when Cloth Config is installed: nothing else in the mod refers to it, so the
  * mod runs exactly the same without it. Every category writes into
@@ -48,6 +48,14 @@ public final class NetherMaySquakeConfigScreen {
 				.setSaveConsumer(NetherMaySquakeConfig::setParryExplosions)
 				.build());
 
+		arms.addEntry(eb.startDoubleField(
+						Component.translatable("config.offhandparry.parryDamageMultiplier"),
+						NetherMaySquakeConfig.parryDamageMultiplier())
+				.setDefaultValue(2.0)
+				.setTooltip(Component.translatable("config.offhandparry.parryDamageMultiplier.tooltip"))
+				.setSaveConsumer(NetherMaySquakeConfig::setParryDamageMultiplier)
+				.build());
+
 		arms.addEntry(eb.startBooleanToggle(
 						Component.translatable("config.offhandparry.armSkins"),
 						NetherMaySquakeConfig.armSkins())
@@ -79,7 +87,7 @@ public final class NetherMaySquakeConfigScreen {
 		ConfigCategory movement = category(builder, "movement");
 
 		movement.addEntry(eb.startDoubleField(Component.translatable("ultramovement.config.movement.walk"), cfg.walkSpeedMultiplier)
-				.setDefaultValue(2.3)
+				.setDefaultValue(3.0)
 				.setTooltip(Component.translatable("ultramovement.config.movement.walk.tooltip"))
 				.setSaveConsumer(v -> cfg.walkSpeedMultiplier = v)
 				.build());
@@ -88,12 +96,27 @@ public final class NetherMaySquakeConfigScreen {
 				.setTooltip(Component.translatable("ultramovement.config.movement.sprint.tooltip"))
 				.setSaveConsumer(v -> cfg.allowSprinting = v)
 				.build());
+		movement.addEntry(eb.startDoubleField(Component.translatable("ultramovement.config.movement.step"), cfg.stepHeight)
+				.setDefaultValue(1.25)
+				.setTooltip(Component.translatable("ultramovement.config.movement.step.tooltip"))
+				.setSaveConsumer(v -> cfg.stepHeight = v)
+				.build());
+		movement.addEntry(eb.startBooleanToggle(Component.translatable("ultramovement.config.movement.cap"), cfg.speedCapEnabled)
+				.setDefaultValue(false)
+				.setTooltip(Component.translatable("ultramovement.config.movement.cap.tooltip"))
+				.setSaveConsumer(v -> cfg.speedCapEnabled = v)
+				.build());
+		movement.addEntry(eb.startDoubleField(Component.translatable("ultramovement.config.movement.cap.speed"), cfg.speedCap)
+				.setDefaultValue(30.0)
+				.setTooltip(Component.translatable("ultramovement.config.movement.cap.speed.tooltip"))
+				.setSaveConsumer(v -> cfg.speedCap = v)
+				.build());
 
 		// ---- Jumping
 		ConfigCategory jump = category(builder, "jump");
 
 		jump.addEntry(eb.startDoubleField(Component.translatable("ultramovement.config.jump.height"), cfg.jumpBoost)
-				.setDefaultValue(1.3)
+				.setDefaultValue(1.4133)
 				.setTooltip(Component.translatable("ultramovement.config.jump.height.tooltip"))
 				.setSaveConsumer(v -> cfg.jumpBoost = v)
 				.build());
@@ -151,7 +174,7 @@ public final class NetherMaySquakeConfigScreen {
 				.setSaveConsumer(v -> cfg.slideEnabled = v)
 				.build());
 		slide.addEntry(eb.startDoubleField(Component.translatable("ultramovement.config.slide.speed"), cfg.slideSpeed)
-				.setDefaultValue(0.6)
+				.setDefaultValue(0.9)
 				.setTooltip(Component.translatable("ultramovement.config.slide.speed.tooltip"))
 				.setSaveConsumer(v -> cfg.slideSpeed = v)
 				.build());
@@ -205,7 +228,7 @@ public final class NetherMaySquakeConfigScreen {
 				.setSaveConsumer(v -> cfg.slamSpeed = v)
 				.build());
 		slam.addEntry(eb.startIntSlider(Component.translatable("ultramovement.config.slam.window"), cfg.slamJumpWindowTicks, 0, 40)
-				.setDefaultValue(12)
+				.setDefaultValue(18)
 				.setTooltip(Component.translatable("ultramovement.config.slam.window.tooltip"))
 				.setSaveConsumer(v -> cfg.slamJumpWindowTicks = v)
 				.build());
@@ -215,7 +238,7 @@ public final class NetherMaySquakeConfigScreen {
 				.setSaveConsumer(v -> cfg.slamJumpHeight = v)
 				.build());
 		slam.addEntry(eb.startDoubleField(Component.translatable("ultramovement.config.slam.base"), cfg.slamJumpBaseMultiplier)
-				.setDefaultValue(2.0)
+				.setDefaultValue(6.0)
 				.setTooltip(Component.translatable("ultramovement.config.slam.base.tooltip"))
 				.setSaveConsumer(v -> cfg.slamJumpBaseMultiplier = v)
 				.build());
@@ -225,12 +248,12 @@ public final class NetherMaySquakeConfigScreen {
 				.setSaveConsumer(v -> cfg.slamJumpPerTick = v)
 				.build());
 		slam.addEntry(eb.startDoubleField(Component.translatable("ultramovement.config.slam.max"), cfg.slamJumpMaxMultiplier)
-				.setDefaultValue(4.0)
+				.setDefaultValue(12.0)
 				.setTooltip(Component.translatable("ultramovement.config.slam.max.tooltip"))
 				.setSaveConsumer(v -> cfg.slamJumpMaxMultiplier = v)
 				.build());
 		slam.addEntry(eb.startDoubleField(Component.translatable("ultramovement.config.slam.wall"), cfg.slamWallJumpMultiplier)
-				.setDefaultValue(2.0)
+				.setDefaultValue(3.5)
 				.setTooltip(Component.translatable("ultramovement.config.slam.wall.tooltip"))
 				.setSaveConsumer(v -> cfg.slamWallJumpMultiplier = v)
 				.build());
@@ -321,6 +344,20 @@ public final class NetherMaySquakeConfigScreen {
 				.setDefaultValue(false)
 				.setTooltip(Component.translatable("ultramovement.config.sounds.jarmo.tooltip"))
 				.setSaveConsumer(v -> cfg.jarmoJumpSound = v)
+				.build());
+
+		// ---- HUD
+		ConfigCategory hud = category(builder, "hud");
+
+		hud.addEntry(eb.startBooleanToggle(Component.translatable("config.nethermaysquake.hud.hideHunger"), cfg.hideHungerBar)
+				.setDefaultValue(true)
+				.setTooltip(Component.translatable("config.nethermaysquake.hud.hideHunger.tooltip"))
+				.setSaveConsumer(v -> cfg.hideHungerBar = v)
+				.build());
+		hud.addEntry(eb.startBooleanToggle(Component.translatable("config.nethermaysquake.hud.centerHand"), cfg.centerMainHand)
+				.setDefaultValue(false)
+				.setTooltip(Component.translatable("config.nethermaysquake.hud.centerHand.tooltip"))
+				.setSaveConsumer(v -> cfg.centerMainHand = v)
 				.build());
 
 		// The arms entries write the spec as they are edited; this flushes the movement fields into

@@ -12,7 +12,9 @@ import java.util.UUID;
 import com.offhandparry.OffhandParry;
 import com.offhandparry.arm.ArmType;
 import com.offhandparry.compat.StyleMeterCompat;
+import com.nethermaysquake.compat.BelowlandCompat;
 import com.nethermaysquake.config.NetherMaySquakeConfig;
+import dev.ultramovement.ModSounds;
 import com.offhandparry.net.ArmSelectPayload;
 import com.offhandparry.net.KnuckleBlastPayload;
 import com.offhandparry.net.ParryHitPayload;
@@ -32,10 +34,14 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.item.PrimedTnt;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -74,8 +80,6 @@ public final class ParryManager {
 	private static final int SHOT_MEMORY_TICKS = 100;
 	/** Minimum fuse a parried TNT is left with, so it actually flies instead of popping in place. */
 	private static final int MIN_PARRY_FUSE = 20;
-	/** A parried TNT blast and a boosted projectile both hit 1.5x as hard. */
-	private static final float BOOSTED_DAMAGE_MULTIPLIER = 1.5F;
 	/** Radius of the blast a boosted projectile leaves on impact. Blocks are never damaged. */
 	private static final float BOOST_EXPLOSION_POWER = 1.4F;
 	/** How long a parried TNT / boosted shot is remembered for the damage bonus. */
@@ -111,6 +115,8 @@ public final class ParryManager {
 	private static final Map<UUID, LastShot> LAST_SHOT = new HashMap<>();
 	/** Primed TNT sent flying by a parry, so its blast can be scaled up. */
 	private static final Map<Integer, Long> PARRIED_TNT = new HashMap<>();
+	/** Projectiles turned around by a parry, so the multiplier applies to what they land on. */
+	private static final Map<Integer, Long> REFLECTED = new HashMap<>();
 	/** Projectiles boosted by a parry: they explode on impact and hit 1.5x as hard. */
 	private static final Map<Integer, Projectile> BOOSTED_PROJECTILES = new HashMap<>();
 	/**
@@ -181,12 +187,21 @@ public final class ParryManager {
 			// and it never does. The reload clank lands with the blast.
 			level.playSound(null, player.getX(), player.getY(), player.getZ(),
 					OffhandParry.KNUCKLE_PUNCH.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
+			if (!connected && blockInFront(player, look)) {
+				level.playSound(null, player.getX(), player.getY(), player.getZ(),
+						OffhandParry.BLOCK_PUNCH_KNUCKLEBLASTER.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
+			}
 			PENDING_BLASTS.add(new PendingBlast(player, tick + KNUCKLE_HOLD_TICKS));
 			CUES.add(new Cue(player, tick + RELOAD_CUE_DELAY_TICKS, OffhandParry.KNUCKLE_RELOAD.get()));
 		} else if (!connected) {
-			level.playSound(null, player.getX(), player.getY(), player.getZ(),
-					OffhandParry.PUNCH_SOUND.get(), SoundSource.PLAYERS, 0.8F,
-					0.95F + player.getRandom().nextFloat() * 0.1F);
+			if (blockInFront(player, look)) {
+				level.playSound(null, player.getX(), player.getY(), player.getZ(),
+						OffhandParry.BLOCK_PUNCH_FEEDBACKER.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
+			} else {
+				level.playSound(null, player.getX(), player.getY(), player.getZ(),
+						OffhandParry.PUNCH_SOUND.get(), SoundSource.PLAYERS, 0.8F,
+						0.95F + player.getRandom().nextFloat() * 0.1F);
+			}
 		}
 
 		// Only the feedbacker turns things onward; the knuckleblaster spends its swing on the blast.
@@ -337,9 +352,14 @@ public final class ParryManager {
 		if (damage > 0.0F) {
 			resolvingMelee = true;
 
-			try {
-				// 100% of the hit goes straight back to the attacker, credited to the parrier.
-				attacker.hurt(ModDamage.of(player, ModDamage.RIPOSTE), damage);
+					try {
+					// The hit goes straight back to the attacker, credited to the parrier, at the
+					// configured multiple: twice the damage by default. Belowland's instant-kill hits
+					// reflect a capped hit instead of a lethal number that would overflow.
+					float base = BelowlandCompat.isBelowlandEntity(attacker) && damage > 40.0F
+							? 40.0F : damage;
+					attacker.hurt(ModDamage.of(player, ModDamage.RIPOSTE),
+							(float) (base * NetherMaySquakeConfig.parryDamageMultiplier()));
 			} finally {
 				resolvingMelee = false;
 			}
@@ -347,6 +367,89 @@ public final class ParryManager {
 
 		parryEffects(player, attacker.getX(), attacker.getEyeY() - 0.2, attacker.getZ(), false);
 		return true;
+	}
+
+	/**
+	 * Belowland's instant-kill attacks that carry no attacker entity (Bananaman, Enmazed, Stardial)
+	 * and the lethal hits of its mobs. A parry cancels the hit and spends the window; a stardial is
+	 * flashed as if hit by an eyeflare instead of being hurt.
+	 */
+	public static boolean tryDeflectBelowland(ServerPlayer player, DamageSource source, float amount) {
+		ParryState state = STATES.get(player.getUUID());
+
+		if (resolvingMelee || state == null || tick >= state.activeUntil) {
+			return false;
+		}
+
+		if (!BelowlandCompat.isParryableAttack(source, player)) {
+			return false;
+		}
+
+		consume(state);
+		BelowlandCompat.grantParryGrace(player);
+
+		if (BelowlandCompat.isStardialType(source)) {
+			if (!BelowlandCompat.flashStardials(player)) {
+				LivingEntity nearby = BelowlandCompat.nearestBelowlandMob(player, 12.0D);
+				if (nearby != null) {
+					BelowlandCompat.flashStardialEntity(nearby);
+				}
+			}
+		}
+
+		Entity direct = source.getDirectEntity();
+		if (!(direct instanceof LivingEntity)) {
+			direct = source.getEntity();
+		}
+		LivingEntity attacker = direct instanceof LivingEntity living && living != player && living.isAlive()
+				? living : null;
+
+		if (attacker != null) {
+			Vec3 away = attacker.position().subtract(player.position());
+			if (away.lengthSqr() > 1.0E-4) {
+				attacker.knockback(0.55, -away.x, -away.z);
+			}
+			if (amount > 0.0F) {
+				resolvingMelee = true;
+				try {
+					float base = Math.min(amount, 40.0F);
+					attacker.hurt(ModDamage.of(player, ModDamage.RIPOSTE),
+							(float) (base * NetherMaySquakeConfig.parryDamageMultiplier()));
+				} finally {
+					resolvingMelee = false;
+				}
+			}
+			parryEffects(player, attacker.getX(), attacker.getEyeY() - 0.2, attacker.getZ(), false);
+		} else {
+			parryEffects(player, player.getX(), player.getEyeY() - 0.2, player.getZ(), true);
+		}
+
+		return true;
+	}
+
+	/** A stardial kill was parried: cancel the kill, flash the stardial and spend the parry. */
+	public static boolean parryBelowlandStardial(ServerPlayer player, Entity stardial) {
+		ParryState state = STATES.get(player.getUUID());
+
+		if (resolvingMelee || state == null || tick >= state.activeUntil) {
+			return false;
+		}
+
+		consume(state);
+		BelowlandCompat.grantParryGrace(player);
+		BelowlandCompat.flashStardialEntity(stardial);
+		parryEffects(player, stardial.getX(), stardial.getEyeY() - 0.2, stardial.getZ(), false);
+		return true;
+	}
+
+	/** Remaining ticks of a multi-tick belowland instant kill after one of its hits was parried. */
+	public static boolean tryBelowlandAfterglow(ServerPlayer player, DamageSource source) {
+		return BelowlandCompat.consumeParryGrace(player, source);
+	}
+
+	/** Freezes the singleplayer world for a mace hit-stop, matching the client freeze frame. */
+	public static void freezeForMaceHit(ServerPlayer player) {
+		freezeForHitStop(player);
 	}
 
 	/**
@@ -403,12 +506,9 @@ public final class ParryManager {
 			// knockback() subtracts its vector, so negate the aim direction to push the target away.
 			target.knockback(arm.knockback(), -direction.x, -direction.z);
 
-			// The knuckleblaster's own swoosh already covers the hit; a second thud muddies it.
-			if (!arm.knuckleblaster()) {
-				level.playSound(null, target.getX(), target.getEyeY(), target.getZ(),
-						SoundEvents.PLAYER_ATTACK_STRONG, SoundSource.PLAYERS, 0.8F,
-						0.9F + player.getRandom().nextFloat() * 0.1F);
-			}
+			level.playSound(null, target.getX(), target.getEyeY(), target.getZ(),
+					(arm.knuckleblaster() ? OffhandParry.KNUCKLE_MOB_HIT : OffhandParry.PUNCH_MOB).get(),
+					SoundSource.PLAYERS, 1.0F, 1.0F);
 			level.sendParticles(ParticleTypes.CRIT, target.getX(), target.getEyeY() - 0.1D,
 					target.getZ(), 4, 0.15, 0.15, 0.15, 0.05);
 		}
@@ -432,6 +532,16 @@ public final class ParryManager {
 	/** The knuckleblaster only parries when the config says so; the feedbacker always does. */
 	private static boolean canParryWith(ArmType arm) {
 		return !arm.knuckleblaster() || NetherMaySquakeConfig.knuckleblasterParry();
+	}
+
+	/** True when a punch that caught no mob still struck a block in front of the player. */
+	private static boolean blockInFront(ServerPlayer player, Vec3 look) {
+		ServerLevel level = (ServerLevel) player.level();
+		Vec3 eye = player.getEyePosition();
+		Vec3 end = eye.add(look.normalize().scale(PUNCH_REACH));
+		BlockHitResult hit = level.clip(new ClipContext(eye, end,
+				ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
+		return hit.getType() == HitResult.Type.BLOCK;
 	}
 
 	/** The closest thing in reach that the player can actually see, or null. */
@@ -659,11 +769,26 @@ public final class ParryManager {
 	 * and the arm is ready to throw again immediately.
 	 */
 	public static void cancelWhiplash(ServerPlayer player) {
-		WhiplashManager.cancel(player);
+		// Only a whiplash that is hooked on something can be cancelled.
+		if (!WhiplashManager.cancel(player)) {
+			return;
+		}
 
 		long[] cooldowns = COOLDOWNS.computeIfAbsent(player.getUUID(),
 				uuid -> new long[ArmType.values().length]);
 		cooldowns[ArmType.WHIPLASH.ordinal()] = 0L;
+	}
+
+	/**
+	 * The whiplash is home: the bob has touched the player, so the arm does not sit out the rest of
+	 * its cooldown and can be thrown again at once.
+	 */
+	public static void whiplashHome(ServerPlayer player) {
+		long[] cooldowns = COOLDOWNS.get(player.getUUID());
+
+		if (cooldowns != null) {
+			cooldowns[ArmType.WHIPLASH.ordinal()] = 0L;
+		}
 	}
 
 	/**
@@ -845,6 +970,7 @@ public final class ParryManager {
 		double speed = Math.min(MAX_REFLECT_SPEED,
 				Math.max(MIN_REFLECT_SPEED, projectile.getDeltaMovement().length() * 1.5D));
 
+		REFLECTED.put(projectile.getId(), tick);
 		projectile.setOwner(player);
 		projectile.setPos(muzzle.x + direction.x * 0.7D, muzzle.y + direction.y * 0.7D,
 				muzzle.z + direction.z * 0.7D);
@@ -868,7 +994,11 @@ public final class ParryManager {
 		ServerLevel level = (ServerLevel) player.level();
 
 		player.swing(InteractionHand.OFF_HAND, true);
-		player.heal(PARRY_HEAL);
+		if (player.getHealth() < player.getMaxHealth()) {
+			player.heal(PARRY_HEAL);
+			level.playSound(null, player.getX(), player.getY(), player.getZ(),
+					ModSounds.HP_GET.get(), SoundSource.PLAYERS, 0.8F, 1.0F);
+		}
 		// Always at its recorded pitch, so every parry type sounds identical.
 		level.playSound(null, x, y, z, OffhandParry.PARRY_SOUND.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
 		level.sendParticles(PARRY_SPARK, x, y, z, 18, 0.3, 0.3, 0.3, 0.02);
@@ -919,10 +1049,13 @@ public final class ParryManager {
 		}
 	}
 
-	/** Scales the damage of a parried TNT blast or a boosted shot by 1.5. */
-	public static void scaleBoostedDamage(LivingIncomingDamageEvent event) {
-		if (event.getEntity().level().isClientSide()
-				|| !event.getSource().is(DamageTypeTags.IS_EXPLOSION)) {
+	/**
+	 * Every parry hits back at the configured multiple: a reflected arrow, the blast of a parried
+	 * TNT, a boosted shot. One number in the config covers every parry type, so turning the
+	 * multiplier up turns them all up together.
+	 */
+	public static void scaleParriedDamage(LivingIncomingDamageEvent event) {
+		if (event.getEntity().level().isClientSide()) {
 			return;
 		}
 
@@ -937,9 +1070,12 @@ public final class ParryManager {
 		}
 
 		int id = direct.getId();
+		boolean blast = event.getSource().is(DamageTypeTags.IS_EXPLOSION)
+				&& (PARRIED_TNT.containsKey(id) || BOOSTED_PROJECTILES.containsKey(id));
 
-		if (PARRIED_TNT.containsKey(id) || BOOSTED_PROJECTILES.containsKey(id)) {
-			event.setAmount(event.getAmount() * BOOSTED_DAMAGE_MULTIPLIER);
+		if (blast || REFLECTED.containsKey(id)) {
+			event.setAmount((float) (event.getAmount()
+					* NetherMaySquakeConfig.parryDamageMultiplier()));
 		}
 	}
 
@@ -953,6 +1089,7 @@ public final class ParryManager {
 
 		if (tick % 40 == 0) {
 			PARRIED_TNT.values().removeIf(stamp -> tick - stamp > BOOST_MEMORY_TICKS);
+			REFLECTED.values().removeIf(stamp -> tick - stamp > BOOST_MEMORY_TICKS);
 		}
 
 		// A boosted shot that lands in a block may never post an impact event; blow it up here.
@@ -983,11 +1120,13 @@ public final class ParryManager {
 		DEFLECTED.clear();
 		LAST_SHOT.clear();
 		PARRIED_TNT.clear();
+		REFLECTED.clear();
 		BOOSTED_PROJECTILES.clear();
 		PENDING_BLASTS.clear();
 		CUES.clear();
 		KNUCKLE_HELD.clear();
 		WhiplashManager.clear();
+		BelowlandCompat.clearGrace();
 		resolvingMelee = false;
 
 		if (frozenServer != null) {

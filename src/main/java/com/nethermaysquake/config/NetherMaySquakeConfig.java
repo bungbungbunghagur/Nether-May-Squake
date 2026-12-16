@@ -22,6 +22,8 @@ public final class NetherMaySquakeConfig {
 	public static final ModConfigSpec.BooleanValue PARRY_EXPLOSIONS;
 	/** Off by default: the knuckleblaster is a punch and a blast, not a parry. */
 	public static final ModConfigSpec.BooleanValue KNUCKLEBLASTER_PARRY;
+	/** How hard every parry hits back, as a multiple of the hit it turned aside. */
+	public static final ModConfigSpec.DoubleValue PARRY_DAMAGE_MULTIPLIER;
 	/** The arm skins: the offhand arm alone is drawn with them, the rest of the player is untouched. */
 	public static final ModConfigSpec.BooleanValue ARM_SKINS;
 
@@ -35,6 +37,9 @@ public final class NetherMaySquakeConfig {
 	public static final ModConfigSpec.DoubleValue WALK_SPEED_MULTIPLIER;
 	public static final ModConfigSpec.BooleanValue ALLOW_SPRINTING;
 	public static final ModConfigSpec.DoubleValue JUMP_BOOST;
+	public static final ModConfigSpec.DoubleValue STEP_HEIGHT;
+	public static final ModConfigSpec.BooleanValue SPEED_CAP_ENABLED;
+	public static final ModConfigSpec.DoubleValue SPEED_CAP;
 
 	// ------------------------------------------------------------------ dash
 	public static final ModConfigSpec.BooleanValue DASH_ENABLED;
@@ -95,6 +100,10 @@ public final class NetherMaySquakeConfig {
 	public static final ModConfigSpec.BooleanValue ROBOT_JUMP_SOUND;
 	public static final ModConfigSpec.BooleanValue JARMO_JUMP_SOUND;
 
+	// ------------------------------------------------------------------- hud
+	public static final ModConfigSpec.BooleanValue HIDE_HUNGER_BAR;
+	public static final ModConfigSpec.BooleanValue CENTER_MAIN_HAND;
+
 	public static final ModConfigSpec SPEC;
 
 	static {
@@ -109,6 +118,12 @@ public final class NetherMaySquakeConfig {
 				.comment("The Knuckleblaster parries too: its punch opens the same parry window as the Feedbacker.",
 						"Off by default, so the heavy arm is purely a punch and a shockwave.")
 				.define("knuckleblasterParry", false);
+
+		PARRY_DAMAGE_MULTIPLIER = BUILDER
+				.comment("How hard a parry hits back, as a multiple of the hit it turned aside.",
+						"2.0 doubles every parry type: the riposte, a reflected projectile, a parried TNT",
+						"blast and a boosted shot. 1.0 sends it back exactly as it came in.")
+				.defineInRange("parryDamageMultiplier", 2.0D, 1.0D, 20.0D);
 
 		ARM_SKINS = BUILDER
 				.comment("Draw the Feedbacker / Knuckleblaster arm skin on the offhand arm, in the world and in first person.")
@@ -136,16 +151,33 @@ public final class NetherMaySquakeConfig {
 
 		WALK_SPEED_MULTIPLIER = BUILDER
 				.comment("Multiple of vanilla walking speed, which is about 4.3 blocks a second:",
-						"2.3 walks at roughly 10 blocks a second.")
-				.defineInRange("walkSpeedMultiplier", 2.3D, 0.5D, 6.0D);
+						"3 walks at roughly 13 blocks a second. 0.7 is 3 blocks a second.")
+				.defineInRange("walkSpeedMultiplier", 3.0D, 0.5D, 6.0D);
 
 		ALLOW_SPRINTING = BUILDER
 				.comment("Off removes running entirely, including the sprint speed boost and sprint jump.")
 				.define("allowSprinting", false);
 
 		JUMP_BOOST = BUILDER
-				.comment("Multiplies the vanilla jump, so 1.3 jumps noticeably higher.")
-				.defineInRange("jumpBoost", 1.3D, 1.0D, 3.0D);
+				.comment("Multiplies the vanilla jump, which clears 1.25 blocks:",
+						"1.4133 is a 2.5 block jump, 2.0 is about 5 blocks.")
+				.defineInRange("jumpBoost", 1.4133D, 1.0D, 3.0D);
+
+		STEP_HEIGHT = BUILDER
+				.comment("How high a block a player walks straight up, in blocks. 1.25 climbs a full",
+						"block like a slope; vanilla players stop dead at anything over 0.6.")
+				.defineInRange("stepHeight", 1.25D, 0.0D, 2.0D);
+
+		SPEED_CAP_ENABLED = BUILDER
+				.comment("Hold your horizontal speed to the speed cap below, whatever caused it:",
+						"walking, a dash, a slide, a slam-fed slide or a launched jump.",
+						"On by default, so nothing you do outruns the cap below unless you turn it off.")
+				.define("speedCapEnabled", true);
+
+		SPEED_CAP = BUILDER
+				.comment("The speed cap in blocks a second, used only while the cap is on:",
+						"20 is about a dash, 40 is a slide.")
+				.defineInRange("speedCap", 30.0D, 1.0D, 200.0D);
 
 		BUILDER.pop();
 
@@ -195,8 +227,8 @@ public final class NetherMaySquakeConfig {
 				.define("enabled", true);
 
 		SLIDE_SPEED = BUILDER
-				.comment("Minimum blocks per tick while sliding.")
-				.defineInRange("speed", 0.6D, 0.05D, 3.0D);
+				.comment("Minimum blocks per tick while sliding. 0.9 is 18 blocks a second.")
+				.defineInRange("speed", 0.9D, 0.05D, 3.0D);
 
 		SLIDE_JUMP_BOOST = BUILDER
 				.comment("Multiplies slide speed when you jump out of a slide.")
@@ -246,15 +278,17 @@ public final class NetherMaySquakeConfig {
 
 		SLAM_JUMP_WINDOW_TICKS = BUILDER
 				.comment("How long after landing you can still use the stored slam height.")
-				.defineInRange("jumpWindowTicks", 12, 0, 40);
+				.defineInRange("jumpWindowTicks", 18, 0, 40);
 
 		SLAM_JUMP_HEIGHT = BUILDER
 				.comment("How high a slam jump goes before any bonus. Everything else multiplies this height.")
 				.defineInRange("jumpHeight", 2.0D, 0.5D, 30.0D);
 
 		SLAM_JUMP_BASE_MULTIPLIER = BUILDER
-				.comment("2 by default, so even the shortest slam jumps twice the base height.")
-				.defineInRange("jumpBaseMultiplier", 2.0D, 1.0D, 10.0D);
+				.comment("The slam jump's starting multiplier, 6 by default, so even the shortest slam",
+						"jumps six times the base height. Every wall jump taken during the slam",
+						"multiplies it again.")
+				.defineInRange("jumpBaseMultiplier", 6.0D, 1.0D, 20.0D);
 
 		SLAM_JUMP_PER_TICK = BUILDER
 				.comment("Added to the multiplier for every tick spent in the slam,",
@@ -263,12 +297,12 @@ public final class NetherMaySquakeConfig {
 
 		SLAM_JUMP_MAX_MULTIPLIER = BUILDER
 				.comment("Upper limit for the time-spent-slamming multiplier, before wall jump storage stacks on top.")
-				.defineInRange("jumpMaxMultiplier", 4.0D, 1.0D, 20.0D);
+				.defineInRange("jumpMaxMultiplier", 12.0D, 1.0D, 40.0D);
 
 		SLAM_WALL_JUMP_MULTIPLIER = BUILDER
 				.comment("Every wall jump taken while slamming stacks another multiplier on the slam storage",
 						"(2 by default). The slam keeps going.")
-				.defineInRange("wallJumpMultiplier", 2.0D, 1.0D, 10.0D);
+				.defineInRange("wallJumpMultiplier", 3.5D, 1.0D, 10.0D);
 
 		SLAM_CHARGE_MAX_TICKS = BUILDER
 				.comment("The slam stops charging after this many ticks (200 = 10 seconds).")
@@ -371,6 +405,20 @@ public final class NetherMaySquakeConfig {
 
 		BUILDER.pop();
 
+		// ----------------------------------------------------------------- hud
+		BUILDER.push("hud");
+
+		HIDE_HUNGER_BAR = BUILDER
+				.comment("The hunger bar is not drawn. Air bubbles move up into the space it leaves.")
+				.define("hideHungerBar", true);
+
+		CENTER_MAIN_HAND = BUILDER
+				.comment("Draw the first-person main hand in the middle of the screen, Quake style.",
+						"Off by default.")
+				.define("centerMainHand", false);
+
+		BUILDER.pop();
+
 		SPEC = BUILDER.build();
 	}
 
@@ -383,6 +431,10 @@ public final class NetherMaySquakeConfig {
 
 	public static boolean knuckleblasterParry() {
 		return KNUCKLEBLASTER_PARRY.get();
+	}
+
+	public static double parryDamageMultiplier() {
+		return PARRY_DAMAGE_MULTIPLIER.get();
 	}
 
 	public static boolean armSkins() {
@@ -408,6 +460,12 @@ public final class NetherMaySquakeConfig {
 
 	public static void setArmSkins(boolean value) {
 		set(ARM_SKINS, value);
+	}
+
+	public static void setParryDamageMultiplier(double value) {
+		if (SPEC.isLoaded()) {
+			PARRY_DAMAGE_MULTIPLIER.set(value);
+		}
 	}
 
 	public static void setWhiplashPlaceBlocks(boolean value) {

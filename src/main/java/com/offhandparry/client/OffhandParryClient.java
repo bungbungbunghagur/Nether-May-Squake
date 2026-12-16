@@ -359,10 +359,12 @@ public final class OffhandParryClient {
 			return;
 		}
 
-		// Still out - pulling something in, being pulled in, or coming home: the key cuts it and
-		// the arm resets on the spot instead of throwing again.
+		// Still out - pulling something in, being pulled in, or coming home: only a hooked whiplash
+		// may be cut short. A whiff flies its full reach and comes home on its own.
 		if (whiplashStartMillis > 0L || whiplashHolding()) {
-			cancelWhiplash();
+			if (whiplashLatched) {
+				cancelWhiplash();
+			}
 
 			return;
 		}
@@ -801,16 +803,27 @@ public final class OffhandParryClient {
 	 * The spear's chain for the local player: a hit holds the arm out for as long as the winch
 	 * works, and the end of the pull is what starts the reel.
 	 */
-	public static void onWhiplashChain(boolean end, int durationMillis) {
+	public static void onWhiplashChain(boolean end, boolean attached, int durationMillis) {
 		if (whiplashStartMillis <= 0L) {
 			return;
 		}
 
 		if (end) {
 			whiplashChainEndMillis = System.currentTimeMillis();
+
+			// The hooked catch has reached the player's hitbox: the arm resets right here, with
+			// no cooldown and nothing left to wait for.
+			if (whiplashLatched) {
+				whiplashStartMillis = 0L;
+				whiplashLatched = false;
+				whiplashChainEndMillis = 0L;
+				COOLDOWNS[ArmType.WHIPLASH.ordinal()] = 0;
+			}
 		} else {
-			whiplashLatched = true;
-			whiplashChainEndMillis = System.currentTimeMillis() + durationMillis;
+			whiplashLatched = attached;
+			if (attached) {
+				whiplashChainEndMillis = System.currentTimeMillis() + durationMillis;
+			}
 		}
 	}
 

@@ -16,6 +16,60 @@
 			}
 		]
 	},
+	"punch_mob": {
+		"subtitle": "subtitles.offhandparry.punch_mob",
+		"sounds": [
+			{
+				"name": "offhandparry:punch_mob",
+				"volume": 1.0
+			}
+		]
+	},
+	"block_punch_feedbacker": {
+		"subtitle": "subtitles.offhandparry.block_punch_feedbacker",
+		"sounds": [
+			{
+				"name": "offhandparry:block_punch_feedbacker",
+				"volume": 1.0
+			}
+		]
+	},
+	"knuckle_mob_hit": {
+		"subtitle": "subtitles.offhandparry.knuckle_mob_hit",
+		"sounds": [
+			{
+				"name": "offhandparry:knuckle_mob_hit",
+				"volume": 1.0
+			}
+		]
+	},
+	"block_punch_knuckleblaster": {
+		"subtitle": "subtitles.offhandparry.block_punch_knuckleblaster",
+		"sounds": [
+			{
+				"name": "offhandparry:block_punch_knuckleblaster",
+				"volume": 1.0
+			}
+		]
+	},
+	"whiplash_clink": {
+		"subtitle": "subtitles.offhandparry.whiplash_clink",
+		"sounds": [
+			{
+				"name": "offhandparry:whiplash_clink",
+				"volume": 1.0
+			}
+		]
+	},
+	"blue_flash": {
+		"subtitle": "subtitles.offhandparry.blue_flash",
+		"sounds": [
+			{
+				"name": "offhandparry:blue_flash",
+				"volume": 1.0
+			}
+		]
+	},
 	"indicator": {
 		"subtitle": "subtitles.offhandparry.indicator",
 		"sounds": [

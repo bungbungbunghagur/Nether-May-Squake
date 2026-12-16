@@ -47,18 +47,21 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * <p>The spear is thrown rather than snapped into place: it takes a moment to cross its reach, and
  * the pull only starts once the bob has actually arrived. A whiff flies the whole way out first,
  * then comes home, which is what gives the arm its pullback cooldown.</p>
+ *
+ * <p>Both the throw and the winch run fast, and the arm resets the moment the bob touches the
+ * player's hitbox: a catch that is home is no reason to keep the whiplash waiting.</p>
  */
 public final class WhiplashManager {
 	/** How far the spear reaches, in blocks. */
 	private static final double RANGE = 25.0D;
-	/** Speed the spear flies out at, in blocks per tick: full reach takes about two thirds of a second. */
-	private static final double SPEAR_SPEED = 2.0D;
+	/** Speed the spear flies out at, in blocks per tick: full reach takes about a third of a second. */
+	private static final double SPEAR_SPEED = 3.5D;
 	/** Shortest flight, so a target right in front of the player is still seen to be thrown at. */
 	private static final int MIN_FLIGHT_TICKS = 3;
 	/** Speed the player is wound in at, in blocks per tick. */
-	private static final double PLAYER_PULL_SPEED = 1.1D;
+	private static final double PLAYER_PULL_SPEED = 1.6D;
 	/** Speed a caught mob or item is reeled in at, in blocks per tick. */
-	private static final double ENTITY_PULL_SPEED = 1.0D;
+	private static final double ENTITY_PULL_SPEED = 1.5D;
 	/**
 	 * Anything taller than this is heavy and winds the player in; everything else is light and gets
 	 * pulled instead. Two blocks covers the ordinary mobs (zombies, players, skeletons), leaving the
@@ -99,12 +102,9 @@ public final class WhiplashManager {
 		Vec3 look = player.getViewVector(1.0F).normalize();
 		Vec3 end = eye.add(look.scale(RANGE));
 
-		// The throw itself and the whoosh of the spear flying out; the catch and the winch come
-		// later, when it actually gets there.
-		level.playSound(null, player.getX(), player.getY(), player.getZ(),
-				OffhandParry.WHIPLASH_THROW.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
-		level.playSound(null, player.getX(), player.getY(), player.getZ(),
-				OffhandParry.WHIPLASH_WHOOSH.get(), SoundSource.PLAYERS, 0.8F, 1.0F);
+		// The throw sound is played by the client from the spawn packet below, so it can be cut the
+		// moment the spear bites instead of running on into the reel. The whoosh belongs to the
+		// pull instead, and only when the winch is moving the player.
 
 		Entity target = rayTarget(player, eye, end);
 		BlockHitResult block = level.clip(new ClipContext(eye, end, ClipContext.Block.COLLIDER,
@@ -149,10 +149,16 @@ public final class WhiplashManager {
 
 		// The winch starts the moment the bob is as far out as it is going, matching the reel the
 		// client plays as the spear comes home.
+		// The spear hit something it cannot bite: the clink plays at the point of impact.
+		if (hitBlock) {
+			level.playSound(null, blockPoint.x, blockPoint.y, blockPoint.z,
+					OffhandParry.WHIPLASH_CLINK.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
+		}
+
 		PULLBACKS.add(new Pullback(player, tick + flight));
 		PacketDistributor.sendToPlayersTrackingEntityAndSelf(player,
 				new WhiplashSpawnPayload(player.getId(), -1,
-						blockPoint.x, blockPoint.y, blockPoint.z, flight * 50, flight * 50, false));
+						blockPoint.x, blockPoint.y, blockPoint.z, flight * 50, flight * 50, false, false));
 
 		return flight + ArmType.WHIPLASH_REEL_TICKS;
 	}
@@ -168,7 +174,7 @@ public final class WhiplashManager {
 				new WhiplashSpawnPayload(player.getId(),
 						hook.target == null ? -1 : hook.target.getId(),
 						tip.x, tip.y, tip.z, hook.flightTicks * 50,
-						(hook.flightTicks + MAX_TICKS) * 50 + CHAIN_TAIL_MILLIS, false));
+						(hook.flightTicks + MAX_TICKS) * 50 + CHAIN_TAIL_MILLIS, false, true));
 	}
 
 	/**
@@ -314,6 +320,8 @@ public final class WhiplashManager {
 				if (arrived(player, hook.target)) {
 					hooks.remove();
 					finish(hook);
+					// The bob is on the player's own hitbox: the arm is ready again on this tick.
+					ParryManager.whiplashHome(player);
 					continue;
 				}
 
@@ -338,9 +346,11 @@ public final class WhiplashManager {
 
 			to = hook.point.subtract(player.getEyePosition());
 
-			if (to.length() < 1.5D) {
+			// The bob touches the player's hitbox: the hook is home and the arm resets at once.
+			if (player.getBoundingBox().inflate(0.35D).contains(hook.point) || to.length() < 1.0D) {
 				hooks.remove();
 				finish(hook);
+				ParryManager.whiplashHome(player);
 				continue;
 			}
 
@@ -369,6 +379,15 @@ public final class WhiplashManager {
 		// The pull runs 0.8s, which is how long the reel cue was cut to.
 		level.playSound(null, player.getX(), player.getY(), player.getZ(),
 				OffhandParry.WHIPLASH_PULL.get(), SoundSource.PLAYERS, 0.9F, 1.0F);
+
+		// The whoosh is the air going past you: it only belongs to a catch that winds the player in.
+		// A light mob being reeled towards you leaves you standing still, so nothing whooshes.
+		boolean windsPlayer = hook.target == null || hook.target.getBbHeight() > HEAVY_HEIGHT;
+
+		if (windsPlayer) {
+			level.playSound(null, player.getX(), player.getY(), player.getZ(),
+					OffhandParry.WHIPLASH_WHOOSH.get(), SoundSource.PLAYERS, 0.8F, 1.0F);
+		}
 	}
 
 	/** The winch reeling a whiff home: the same cue as pulling a mob back in, just with no catch. */
@@ -419,19 +438,23 @@ public final class WhiplashManager {
 	 * Cuts the whiplash short: nothing pulls any more, the chain goes, and any whiff cue still
 	 * waiting to play is dropped rather than sounding after the arm has reset.
 	 */
-	public static void cancel(ServerPlayer player) {
-		PULLBACKS.removeIf(pullback -> pullback.player() == player);
+	public static boolean cancel(ServerPlayer player) {
 		Hook hook = HOOKS.remove(player.getUUID());
 
-		if (hook != null) {
-			finish(hook);
+		// A whiff is not hooked on anything, so there is nothing to cancel.
+		if (hook == null) {
+			return false;
 		}
+
+		PULLBACKS.removeIf(pullback -> pullback.player() == player);
+		finish(hook);
+		return true;
 	}
 
 	/** Takes the chain away from everyone who can see it, without pulling anything. */
 	private static void finish(Hook hook) {
 		PacketDistributor.sendToPlayersTrackingEntityAndSelf(hook.player,
-				new WhiplashSpawnPayload(hook.player.getId(), -1, 0.0D, 0.0D, 0.0D, 0, 0, true));
+				new WhiplashSpawnPayload(hook.player.getId(), -1, 0.0D, 0.0D, 0.0D, 0, 0, true, false));
 	}
 
 	public static void forgetPlayer(ServerPlayer player) {

@@ -16,9 +16,10 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
  * @param x              where a block was caught, in world coordinates
  * @param flightMillis   how long the bob takes to reach what it caught, in milliseconds
  * @param durationMillis how long the chain stays out, in milliseconds
+ * @param attached       true when the spear hooked a mob, fence or wall; false on a whiff
  */
 public record WhiplashSpawnPayload(int shooter, int target, double x, double y, double z,
-		int flightMillis, int durationMillis, boolean end) implements CustomPacketPayload {
+		int flightMillis, int durationMillis, boolean end, boolean attached) implements CustomPacketPayload {
 	public static final CustomPacketPayload.Type<WhiplashSpawnPayload> TYPE =
 			new CustomPacketPayload.Type<>(OffhandParry.id("whiplash_spawn"));
 	public static final StreamCodec<ByteBuf, WhiplashSpawnPayload> STREAM_CODEC = StreamCodec.of(
@@ -31,10 +32,11 @@ public record WhiplashSpawnPayload(int shooter, int target, double x, double y, 
 				buffer.writeInt(payload.flightMillis());
 				buffer.writeInt(payload.durationMillis());
 				buffer.writeBoolean(payload.end());
+				buffer.writeBoolean(payload.attached());
 			},
 			buffer -> new WhiplashSpawnPayload(buffer.readInt(), buffer.readInt(),
 					buffer.readDouble(), buffer.readDouble(), buffer.readDouble(),
-					buffer.readInt(), buffer.readInt(), buffer.readBoolean()));
+					buffer.readInt(), buffer.readInt(), buffer.readBoolean(), buffer.readBoolean()));
 
 	@Override
 	public CustomPacketPayload.Type<? extends CustomPacketPayload> type() {

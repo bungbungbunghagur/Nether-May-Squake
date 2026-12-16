@@ -4,14 +4,17 @@
   "package": "dev.ultramovement.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "EntityCrouchMixin",
     "FoodDataMixin",
     "LivingEntityMixin",
     "LivingEntityWaterGravityMixin",
     "PlayerEdgeGuardMixin",
+    "PlayerHurtSoundMixin",
     "PlayerWaterMixin"
   ],
   "client": [
     "EntityMixin",
+    "GuiMixin",
     "PlayerTravelMixin"
   ],
   "injectors": {

@@ -1,6 +1,7 @@
 package dev.ultramovement;
 
 import dev.ultramovement.net.DashPayload;
+import dev.ultramovement.net.MaceHitPayload;
 import dev.ultramovement.net.SlamImpactPayload;
 import dev.ultramovement.net.SlidePayload;
 
@@ -39,10 +40,11 @@ public final class UltraMovement {
 	}
 
 	private static void registerPayloads(RegisterPayloadHandlersEvent event) {
-		event.registrar("1")
+					event.registrar("1")
 				.playToServer(DashPayload.TYPE, DashPayload.STREAM_CODEC, DashPayload::handle)
 				.playToServer(SlidePayload.TYPE, SlidePayload.STREAM_CODEC, SlidePayload::handle)
-				.playToServer(SlamImpactPayload.TYPE, SlamImpactPayload.STREAM_CODEC, SlamImpactPayload::handle);
+				.playToServer(SlamImpactPayload.TYPE, SlamImpactPayload.STREAM_CODEC, SlamImpactPayload::handle)
+				.playToClient(MaceHitPayload.TYPE, MaceHitPayload.STREAM_CODEC, MaceHitPayload::handle);
 	}
 
 	public static ResourceLocation id(String path) {

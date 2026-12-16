@@ -19,6 +19,16 @@ public final class ModSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> WALL_SLIDE_LOOP = sound("wall_slide_loop");
     public static final DeferredHolder<SoundEvent, SoundEvent> SLAM_AIR = sound("slam_air");
     public static final DeferredHolder<SoundEvent, SoundEvent> SLAM_LAND = sound("slam_land");
+    /** Touching down from a fall that was more than a step. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> LANDING = sound("landing");
+    /** The boost a long jump spends its second dash charge on. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> LONG_JUMP = sound("long_jump");
+    /** The dash meter running dry and letting gravity back in. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> OUT_OF_DASH = sound("out_of_dash");
+    /** Blood healing. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> HP_GET = sound("hp_get");
+    /** The player taking damage. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> HURT = sound("hurt");
     public static final DeferredHolder<SoundEvent, SoundEvent> ROBOT_JUMP = sound("robot_jump");
     public static final DeferredHolder<SoundEvent, SoundEvent> JARMO_JUMP = sound("jarmo_jump");
 

@@ -61,9 +61,31 @@ public final class OffhandParry {
 			SOUNDS.register("parry", () -> SoundEvent.createVariableRangeEvent(id("parry")));
 	public static final DeferredHolder<SoundEvent, SoundEvent> INDICATOR_SOUND =
 			SOUNDS.register("indicator", () -> SoundEvent.createVariableRangeEvent(id("indicator")));
+	/** The blue flash of an attack that cannot be parried, such as an unparryable creeper blast. */
+	public static final DeferredHolder<SoundEvent, SoundEvent> BLUE_FLASH =
+			SOUNDS.register("blue_flash", () -> SoundEvent.createVariableRangeEvent(id("blue_flash")));
 	/** The swing noise of a punch that caught nothing. */
 	public static final DeferredHolder<SoundEvent, SoundEvent> PUNCH_SOUND =
 			SOUNDS.register("punch", () -> SoundEvent.createVariableRangeEvent(id("punch")));
+	/** The Feedbacker landing on a mob. */
+	public static final DeferredHolder<SoundEvent, SoundEvent> PUNCH_MOB =
+			SOUNDS.register("punch_mob", () -> SoundEvent.createVariableRangeEvent(id("punch_mob")));
+	/** The Feedbacker landing on a block or anything that is not a mob. */
+	public static final DeferredHolder<SoundEvent, SoundEvent> BLOCK_PUNCH_FEEDBACKER =
+			SOUNDS.register("block_punch_feedbacker",
+					() -> SoundEvent.createVariableRangeEvent(id("block_punch_feedbacker")));
+	/** The Knuckleblaster landing on a mob. */
+	public static final DeferredHolder<SoundEvent, SoundEvent> KNUCKLE_MOB_HIT =
+			SOUNDS.register("knuckle_mob_hit",
+					() -> SoundEvent.createVariableRangeEvent(id("knuckle_mob_hit")));
+	/** The Knuckleblaster landing on a block or anything that is not a mob. */
+	public static final DeferredHolder<SoundEvent, SoundEvent> BLOCK_PUNCH_KNUCKLEBLASTER =
+			SOUNDS.register("block_punch_knuckleblaster",
+					() -> SoundEvent.createVariableRangeEvent(id("block_punch_knuckleblaster")));
+	/** The whiplash hitting something it cannot attach to, and a landed mace hit. */
+	public static final DeferredHolder<SoundEvent, SoundEvent> WHIPLASH_CLINK =
+			SOUNDS.register("whiplash_clink",
+					() -> SoundEvent.createVariableRangeEvent(id("whiplash_clink")));
 	/** The heavy swing of the knuckleblaster, whether or not it connects. */
 	public static final DeferredHolder<SoundEvent, SoundEvent> KNUCKLE_PUNCH =
 			SOUNDS.register("knuckle_punch", () -> SoundEvent.createVariableRangeEvent(id("knuckle_punch")));
@@ -245,9 +267,9 @@ public final class OffhandParry {
 		ParryManager.impactBoosted(projectile, !hitEntity);
 	}
 
-	/** Parried TNT blasts and boosted shots deal 1.5x their damage. */
+	/** Every parry type hits back at the configured multiple: riposte, reflected shot, TNT, boost. */
 	private static void onIncomingDamage(LivingIncomingDamageEvent event) {
-		ParryManager.scaleBoostedDamage(event);
+		ParryManager.scaleParriedDamage(event);
 	}
 
 	/** Nothing left over from an earlier session may keep a parry window open on join. */
@@ -269,5 +291,6 @@ public final class OffhandParry {
 	private static void onServerStopped(ServerStoppedEvent event) {
 		ParryManager.clear();
 		ProjectileWindup.clear();
+		dev.ultramovement.combat.MaceSpeedDamage.clear();
 	}
 }
