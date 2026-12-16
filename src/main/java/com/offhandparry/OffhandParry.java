@@ -6,8 +6,10 @@ import com.offhandparry.net.KnuckleBlastPayload;
 import com.offhandparry.net.KnuckleReleasePayload;
 import com.offhandparry.net.ParryHitPayload;
 import com.offhandparry.net.ParryPayload;
+import com.offhandparry.net.ThrowAnvilPayload;
 import com.offhandparry.net.WhiplashPayload;
 import com.offhandparry.net.WhiplashSpawnPayload;
+import com.offhandparry.parry.AnvilParry;
 import com.offhandparry.parry.ParryManager;
 import com.offhandparry.parry.ProjectileWindup;
 import com.offhandparry.particle.ParriableParticleOptions;
@@ -142,6 +144,7 @@ public final class OffhandParry {
 		NeoForge.EVENT_BUS.addListener(OffhandParry::onEntityJoinLevel);
 		NeoForge.EVENT_BUS.addListener(OffhandParry::onProjectileImpact);
 		NeoForge.EVENT_BUS.addListener(OffhandParry::onIncomingDamage);
+		NeoForge.EVENT_BUS.addListener(AnvilParry::onIncomingDamage);
 
 		if (FMLEnvironment.dist.isClient()) {
 			com.offhandparry.client.OffhandParryClient.init(modBus);
@@ -220,6 +223,16 @@ public final class OffhandParry {
 					}
 				});
 
+		// Right click with an anvil item let go after charging: throw it as a falling anvil.
+		registrar.playToServer(ThrowAnvilPayload.TYPE, ThrowAnvilPayload.STREAM_CODEC,
+				(payload, context) -> {
+					context.enqueueWork(() -> {
+						if (context.player() instanceof ServerPlayer player) {
+							AnvilParry.throwAnvil(player, payload.chargeTicks());
+						}
+					});
+				});
+
 		registrar.playToClient(ArmSelectPayload.TYPE, ArmSelectPayload.STREAM_CODEC, (payload, context) -> {
 			if (FMLEnvironment.dist.isClient()) {
 				context.enqueueWork(() -> com.offhandparry.client.ArmClientState.set(
@@ -244,6 +257,7 @@ public final class OffhandParry {
 		// entity looks: loading a world brought an old arrow back as the player's "last shot" once.
 		if (!event.getLevel().isClientSide() && !event.loadedFromDisk()) {
 			ParryManager.rememberShot(event.getEntity());
+			AnvilParry.onEntityJoin(event.getEntity());
 		}
 	}
 

@@ -4,7 +4,9 @@
   "compatibilityLevel": "JAVA_21",
   "plugin": "com.nethermaysquake.compat.BelowlandMixinPlugin",
   "mixins": [
-    "BelowlandStardialMixin"
+    "BelowlandStardialMixin",
+    "BelowlandEthanMixin",
+    "RangedAttributeAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

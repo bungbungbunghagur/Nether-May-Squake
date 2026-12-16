@@ -23,6 +23,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
+import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
@@ -50,10 +51,25 @@ public final class MaceSpeedDamage {
 	private static final double DOWNWARD_SPEED_SCALE = 0.15D;
 	/** How long a recent mace hit suppresses the slam impact that would double-hit. */
 	private static final int SLAM_SUPPRESS_TICKS = 3;
+	/** True player speed, in blocks per tick, that counts as very high speed for the mace. */
+	private static final double VERY_HIGH_SPEED = 1.2D;
+	/** How long the mace is locked out after a hit landed at very high speed (7 seconds). */
+	private static final int HIGH_SPEED_COOLDOWN_TICKS = 140;
 	/** Last game time each player landed a mace hit on a mob. */
 	private static final Map<UUID, Long> LAST_MACE_HIT = new HashMap<>();
+	/** Last game time each player started a very high speed mace hit. */
+	private static final Map<UUID, Long> HIGH_SPEED_HIT = new HashMap<>();
 
 	private MaceSpeedDamage() {
+	}
+
+	/** Blocks mace attacks while its cooldown is running. */
+	@SubscribeEvent
+	public static void onAttack(AttackEntityEvent event) {
+		Player player = event.getEntity();
+		if (player.getMainHandItem().is(Items.MACE) && player.getCooldowns().isOnCooldown(Items.MACE)) {
+			event.setCanceled(true);
+		}
 	}
 
 	@SubscribeEvent
@@ -76,6 +92,11 @@ public final class MaceSpeedDamage {
 		if (speed > 1.0E-4D) {
 			event.setAmount((float) (event.getAmount()
 					* (1.0D + speed * DAMAGE_PER_BLOCK_PER_TICK)));
+		}
+
+		// Remember a very fast swing so the cooldown starts once the hit actually lands.
+		if (velocity.length() >= VERY_HIGH_SPEED) {
+			HIGH_SPEED_HIT.put(player.getUUID(), player.level().getGameTime());
 		}
 	}
 
@@ -100,7 +121,15 @@ public final class MaceSpeedDamage {
 			return;
 		}
 
+		// A mace hit on a mob that is flashing the yellow parry warning takes its attack away
+		// and counts as a parry.
+		ParryManager.tryMaceParry(player, target);
+
 		long now = player.level().getGameTime();
+		Long highSpeedAt = HIGH_SPEED_HIT.remove(player.getUUID());
+		if (highSpeedAt != null && highSpeedAt == now) {
+			player.getCooldowns().addCooldown(Items.MACE, HIGH_SPEED_COOLDOWN_TICKS);
+		}
 		Long last = LAST_MACE_HIT.get(player.getUUID());
 		if (last != null && last == now) {
 			// One swing that touched several mobs still makes one wind burst.
@@ -126,5 +155,6 @@ public final class MaceSpeedDamage {
 
 	public static void clear() {
 		LAST_MACE_HIT.clear();
+		HIGH_SPEED_HIT.clear();
 	}
 }

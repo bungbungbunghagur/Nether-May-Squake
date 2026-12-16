@@ -98,8 +98,12 @@ public final class MovementConfig {
 
 	// HUD
 	public boolean hideHungerBar = true;
+	public boolean ultrakillHud = true;
+	public boolean showCrosshairDashBars = true;
 	/** Quake's centred viewmodel: the main hand is drawn in the middle of the screen. */
 	public boolean centerMainHand = false;
+	/** Speedometer above the health HUD, in blocks per second. Off by default. */
+	public boolean speedometer = false;
 
 	private MovementConfig() {
 	}
@@ -180,7 +184,10 @@ public final class MovementConfig {
 		INSTANCE.jarmoJumpSound = NetherMaySquakeConfig.JARMO_JUMP_SOUND.get();
 
 		INSTANCE.hideHungerBar = NetherMaySquakeConfig.HIDE_HUNGER_BAR.get();
+		INSTANCE.ultrakillHud = NetherMaySquakeConfig.ULTRAKILL_HUD.get();
+		INSTANCE.showCrosshairDashBars = NetherMaySquakeConfig.SHOW_CROSSHAIR_DASH_BARS.get();
 		INSTANCE.centerMainHand = NetherMaySquakeConfig.CENTER_MAIN_HAND.get();
+		INSTANCE.speedometer = NetherMaySquakeConfig.SPEEDOMETER.get();
 
 		INSTANCE.sanitize();
 		synced = true;
@@ -254,7 +261,10 @@ public final class MovementConfig {
 		NetherMaySquakeConfig.JARMO_JUMP_SOUND.set(INSTANCE.jarmoJumpSound);
 
 		NetherMaySquakeConfig.HIDE_HUNGER_BAR.set(INSTANCE.hideHungerBar);
+		NetherMaySquakeConfig.ULTRAKILL_HUD.set(INSTANCE.ultrakillHud);
+		NetherMaySquakeConfig.SHOW_CROSSHAIR_DASH_BARS.set(INSTANCE.showCrosshairDashBars);
 		NetherMaySquakeConfig.CENTER_MAIN_HAND.set(INSTANCE.centerMainHand);
+		NetherMaySquakeConfig.SPEEDOMETER.set(INSTANCE.speedometer);
 
 		NetherMaySquakeConfig.save();
 

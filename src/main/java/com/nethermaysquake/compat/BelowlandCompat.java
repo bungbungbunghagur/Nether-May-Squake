@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import com.offhandparry.parry.ParryManager;
+import com.nethermaysquake.compat.mixin.RangedAttributeAccessor;
 
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -15,6 +16,9 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.attributes.RangedAttribute;
 import net.minecraft.world.entity.player.Player;
 
 /**
@@ -26,8 +30,15 @@ public final class BelowlandCompat {
     private static final String BELOWLAND_PACKAGE = "com.lock.belowland.";
     /** Ticks after a belowland parry in which that player's belowland hits are still turned aside. */
     private static final int PARRY_GRACE_TICKS = 15;
+    /** Forced maximum health for Belowland's Ethan during phase 2. */
+    private static final float ETHAN_PHASE_TWO_HEALTH = 1024.0F;
+    /** Belowland's multiplier for extra players, which must not push phase 2 past 1024 HP. */
+    private static final ResourceLocation ETHAN_CROWD_HEALTH_ID =
+            ResourceLocation.fromNamespaceAndPath("belowland", "ethan_crowd_health");
     /** Player UUID -> game time at which the post-parry grace ends. */
     private static final Map<UUID, Long> PARRY_GRACE = new HashMap<>();
+    /** True once the vanilla maximum-health cap has been checked for Ethan's 1024 HP. */
+    private static boolean maxHealthLimitRaised;
 
     private BelowlandCompat() {
     }
@@ -156,6 +167,50 @@ public final class BelowlandCompat {
 
     public static void clearGrace() {
         PARRY_GRACE.clear();
+    }
+
+    /**
+     * The vanilla maximum-health attribute clamps every value to 1024, which is Ethan's phase 2
+     * health. Make sure the cap is at least 1024 before its phase 2 health is set.
+     */
+    public static synchronized void raiseMaxHealthLimit() {
+        if (maxHealthLimitRaised) {
+            return;
+        }
+        if (Attributes.MAX_HEALTH.value() instanceof RangedAttribute ranged) {
+            RangedAttributeAccessor accessor = (RangedAttributeAccessor) ranged;
+            if (accessor.nethermaysquake$getMaxValue() < ETHAN_PHASE_TWO_HEALTH) {
+                accessor.nethermaysquake$setMaxValue(ETHAN_PHASE_TWO_HEALTH);
+                com.nethermaysquake.NetherMaySquake.LOGGER.info(
+                        "Raised the vanilla max health limit to {} for Belowland's Ethan",
+                        ETHAN_PHASE_TWO_HEALTH);
+            }
+        }
+        maxHealthLimitRaised = true;
+    }
+
+    /**
+     * Forces Belowland's Ethan to have 1024 maximum health in phase 2, removing its crowd-size
+     * bonus modifier and filling the new pool when the value changes. Called from the optional
+     * belowland Ethan mixin at the phase 2 transition and on its server tick.
+     */
+    public static void forceEthanPhaseTwoHealth(LivingEntity ethan) {
+        if (ethan == null || ethan.level().isClientSide) {
+            return;
+        }
+        raiseMaxHealthLimit();
+        AttributeInstance maxHealth = ethan.getAttribute(Attributes.MAX_HEALTH);
+        if (maxHealth == null) {
+            return;
+        }
+        boolean changed = maxHealth.removeModifier(ETHAN_CROWD_HEALTH_ID);
+        if (Math.abs(maxHealth.getBaseValue() - ETHAN_PHASE_TWO_HEALTH) > 1.0E-3) {
+            maxHealth.setBaseValue(ETHAN_PHASE_TWO_HEALTH);
+            changed = true;
+        }
+        if (changed) {
+            ethan.setHealth(ETHAN_PHASE_TWO_HEALTH);
+        }
     }
 
     /** Finds a nearby belowland living entity, used as the attacker for a source with no entity. */

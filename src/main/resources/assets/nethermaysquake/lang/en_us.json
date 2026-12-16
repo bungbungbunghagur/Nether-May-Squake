@@ -15,8 +15,14 @@
 
 	"config.nethermaysquake.hud.hideHunger": "Remove hunger bar",
 	"config.nethermaysquake.hud.hideHunger.tooltip": "The hunger bar is not drawn. Air bubbles move up into the space it leaves.",
+	"config.nethermaysquake.hud.ultrakill": "ULTRAKILL HUD",
+	"config.nethermaysquake.hud.ultrakill.tooltip": "Draw the red health bar and blue dash bars at the bottom left, and hide the vanilla hearts. On by default.",
+	"config.nethermaysquake.hud.crosshairDash": "Dash bars above crosshair",
+	"config.nethermaysquake.hud.crosshairDash.tooltip": "Show the small dash charge bars above the crosshair. They fade away one second after they fully refill.",
 	"config.nethermaysquake.hud.centerHand": "Centre the main hand",
 	"config.nethermaysquake.hud.centerHand.tooltip": "Draw the first-person main hand in the middle of the screen, Quake style. Off by default.",
+	"config.nethermaysquake.hud.speedometer": "Speedometer",
+	"config.nethermaysquake.hud.speedometer.tooltip": "Show a speedometer above the health HUD, in blocks per second. Off by default.",
 
 	"config.nethermaysquake.water.removePhysics": "Remove water physics",
 	"config.nethermaysquake.water.removePhysics.tooltip": "Players are not affected by water at all: no swimming, no buoyancy, no slow-down. Water becomes ordinary air with its own, lighter gravity.",

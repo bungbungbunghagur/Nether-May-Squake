@@ -16,6 +16,8 @@ public final class ModSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> WALL_JUMP = sound("wall_jump");
     public static final DeferredHolder<SoundEvent, SoundEvent> WALL_JUMP_MAX = sound("wall_jump_max");
     public static final DeferredHolder<SoundEvent, SoundEvent> SLIDE_LOOP = sound("slide_loop");
+    /** Played when a slide stops in any way: letting go, jumping or hitting a wall. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SLIDE_END = sound("slide_end");
     public static final DeferredHolder<SoundEvent, SoundEvent> WALL_SLIDE_LOOP = sound("wall_slide_loop");
     public static final DeferredHolder<SoundEvent, SoundEvent> SLAM_AIR = sound("slam_air");
     public static final DeferredHolder<SoundEvent, SoundEvent> SLAM_LAND = sound("slam_land");

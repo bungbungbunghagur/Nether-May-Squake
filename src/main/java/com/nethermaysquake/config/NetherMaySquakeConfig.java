@@ -24,6 +24,8 @@ public final class NetherMaySquakeConfig {
 	public static final ModConfigSpec.BooleanValue KNUCKLEBLASTER_PARRY;
 	/** How hard every parry hits back, as a multiple of the hit it turned aside. */
 	public static final ModConfigSpec.DoubleValue PARRY_DAMAGE_MULTIPLIER;
+	/** How many times a parried anvil can hit mobs before it breaks on the last hit. */
+	public static final ModConfigSpec.IntValue MAX_ANVIL_PARRIES;
 	/** The arm skins: the offhand arm alone is drawn with them, the rest of the player is untouched. */
 	public static final ModConfigSpec.BooleanValue ARM_SKINS;
 
@@ -102,7 +104,10 @@ public final class NetherMaySquakeConfig {
 
 	// ------------------------------------------------------------------- hud
 	public static final ModConfigSpec.BooleanValue HIDE_HUNGER_BAR;
+	public static final ModConfigSpec.BooleanValue ULTRAKILL_HUD;
+	public static final ModConfigSpec.BooleanValue SHOW_CROSSHAIR_DASH_BARS;
 	public static final ModConfigSpec.BooleanValue CENTER_MAIN_HAND;
+	public static final ModConfigSpec.BooleanValue SPEEDOMETER;
 
 	public static final ModConfigSpec SPEC;
 
@@ -124,6 +129,12 @@ public final class NetherMaySquakeConfig {
 						"2.0 doubles every parry type: the riposte, a reflected projectile, a parried TNT",
 						"blast and a boosted shot. 1.0 sends it back exactly as it came in.")
 				.defineInRange("parryDamageMultiplier", 2.0D, 1.0D, 20.0D);
+
+		MAX_ANVIL_PARRIES = BUILDER
+				.comment("How many times an anvil can hit a mob before it breaks on the last hit.",
+						"2 by default: it bounces up off the mob, comes back down for a second hit,",
+						"and breaks on that second hit. Every parry also raises its damage.")
+				.defineInRange("maxAnvilParries", 2, 1, 20);
 
 		ARM_SKINS = BUILDER
 				.comment("Draw the Feedbacker / Knuckleblaster arm skin on the offhand arm, in the world and in first person.")
@@ -412,10 +423,25 @@ public final class NetherMaySquakeConfig {
 				.comment("The hunger bar is not drawn. Air bubbles move up into the space it leaves.")
 				.define("hideHungerBar", true);
 
+		ULTRAKILL_HUD = BUILDER
+				.comment("Draw the ULTRAKILL-style red health bar and blue dash bars at the bottom left,",
+						"and hide the vanilla hearts. On by default.")
+				.define("ultrakillHud", true);
+
+		SHOW_CROSSHAIR_DASH_BARS = BUILDER
+				.comment("Show the small dash charge bars above the crosshair. They fade away one second",
+						"after they fully refill. On by default.")
+				.define("showCrosshairDashBars", true);
+
 		CENTER_MAIN_HAND = BUILDER
 				.comment("Draw the first-person main hand in the middle of the screen, Quake style.",
 						"Off by default.")
 				.define("centerMainHand", false);
+
+		SPEEDOMETER = BUILDER
+				.comment("Show a speedometer above the health HUD, in blocks per second.",
+						"Off by default.")
+				.define("speedometer", false);
 
 		BUILDER.pop();
 
@@ -435,6 +461,10 @@ public final class NetherMaySquakeConfig {
 
 	public static double parryDamageMultiplier() {
 		return PARRY_DAMAGE_MULTIPLIER.get();
+	}
+
+	public static int maxAnvilParries() {
+		return MAX_ANVIL_PARRIES.get();
 	}
 
 	public static boolean armSkins() {
@@ -465,6 +495,12 @@ public final class NetherMaySquakeConfig {
 	public static void setParryDamageMultiplier(double value) {
 		if (SPEC.isLoaded()) {
 			PARRY_DAMAGE_MULTIPLIER.set(value);
+		}
+	}
+
+	public static void setMaxAnvilParries(int value) {
+		if (SPEC.isLoaded()) {
+			MAX_ANVIL_PARRIES.set(value);
 		}
 	}
 

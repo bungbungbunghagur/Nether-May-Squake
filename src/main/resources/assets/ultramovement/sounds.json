@@ -24,6 +24,11 @@
       "ultramovement:slide_loop"
     ]
   },
+  "slide_end": {
+    "sounds": [
+      "ultramovement:slide_end"
+    ]
+  },
   "wall_slide_loop": {
     "sounds": [
       "ultramovement:wall_slide_loop"

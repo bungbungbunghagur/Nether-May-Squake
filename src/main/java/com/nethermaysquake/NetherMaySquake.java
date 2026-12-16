@@ -1,6 +1,7 @@
 package com.nethermaysquake;
 
 import com.nethermaysquake.client.ConfigScreens;
+import com.nethermaysquake.compat.BelowlandCompat;
 import com.nethermaysquake.config.MovementConfig;
 import com.nethermaysquake.config.NetherMaySquakeConfig;
 
@@ -42,6 +43,11 @@ public class NetherMaySquake {
 		if (FMLEnvironment.dist.isClient()) {
 			// Only adds a screen when Cloth Config is installed; otherwise there is no button.
 			ConfigScreens.register(container);
+		}
+
+		if (BelowlandCompat.isBelowlandLoaded()) {
+			// Ethan's phase 2 is set to 1024 HP, the vanilla max-health cap.
+			BelowlandCompat.raiseMaxHealthLimit();
 		}
 
 		LOGGER.info("Nether May Squake loaded: ULTRA Arms + UltraMovement.");

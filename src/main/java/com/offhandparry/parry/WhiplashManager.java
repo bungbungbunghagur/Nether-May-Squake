@@ -53,7 +53,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
  */
 public final class WhiplashManager {
 	/** How far the spear reaches, in blocks. */
-	private static final double RANGE = 25.0D;
+	private static final double RANGE = 100.0D;
 	/** Speed the spear flies out at, in blocks per tick: full reach takes about a third of a second. */
 	private static final double SPEAR_SPEED = 3.5D;
 	/** Shortest flight, so a target right in front of the player is still seen to be thrown at. */
@@ -77,10 +77,14 @@ public final class WhiplashManager {
 	private static final int MAX_TICKS = 60;
 	/** Extra life given to the chain, so it disappears after the pull rather than before it. */
 	private static final int CHAIN_TAIL_MILLIS = 120;
+	/** A punch may cut a whiplash that has not hooked anything this soon after the throw (1s). */
+	private static final int CANCEL_WINDOW_TICKS = 20;
 
 	private static final Map<UUID, Hook> HOOKS = new HashMap<>();
 	/** Whiffs whose spear is still on its way back. */
 	private static final List<Pullback> PULLBACKS = new ArrayList<>();
+	/** The tick each player last threw a whiplash, so a fresh whiff can still be cancelled. */
+	private static final Map<UUID, Long> THROWN_AT = new HashMap<>();
 	private static long tick;
 
 	private WhiplashManager() {
@@ -98,6 +102,7 @@ public final class WhiplashManager {
 			return 0;
 		}
 
+		THROWN_AT.put(player.getUUID(), tick);
 		Vec3 eye = player.getEyePosition();
 		Vec3 look = player.getViewVector(1.0F).normalize();
 		Vec3 end = eye.add(look.scale(RANGE));
@@ -148,17 +153,13 @@ public final class WhiplashManager {
 		int flight = flightTicks(eye.distanceTo(blockPoint));
 
 		// The winch starts the moment the bob is as far out as it is going, matching the reel the
-		// client plays as the spear comes home.
-		// The spear hit something it cannot bite: the clink plays at the point of impact.
-		if (hitBlock) {
-			level.playSound(null, blockPoint.x, blockPoint.y, blockPoint.z,
-					OffhandParry.WHIPLASH_CLINK.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
-		}
-
-		PULLBACKS.add(new Pullback(player, tick + flight));
+		// client plays as the spear comes home. The clink is played by the client at the fishing
+		// hook's own position, on the tick the hook reaches a surface it struck.
+		PULLBACKS.add(new Pullback(player, tick + flight, hitBlock ? blockPoint : null));
 		PacketDistributor.sendToPlayersTrackingEntityAndSelf(player,
 				new WhiplashSpawnPayload(player.getId(), -1,
-						blockPoint.x, blockPoint.y, blockPoint.z, flight * 50, flight * 50, false, false));
+						blockPoint.x, blockPoint.y, blockPoint.z, flight * 50, flight * 50,
+						false, false, hitBlock));
 
 		return flight + ArmType.WHIPLASH_REEL_TICKS;
 	}
@@ -173,8 +174,8 @@ public final class WhiplashManager {
 		PacketDistributor.sendToPlayersTrackingEntityAndSelf(player,
 				new WhiplashSpawnPayload(player.getId(),
 						hook.target == null ? -1 : hook.target.getId(),
-						tip.x, tip.y, tip.z, hook.flightTicks * 50,
-						(hook.flightTicks + MAX_TICKS) * 50 + CHAIN_TAIL_MILLIS, false, true));
+						tip.x, tip.y, tip.z, 						hook.flightTicks * 50,
+						(hook.flightTicks + MAX_TICKS) * 50 + CHAIN_TAIL_MILLIS, false, true, false));
 	}
 
 	/**
@@ -252,14 +253,15 @@ public final class WhiplashManager {
 		return best;
 	}
 
-	/** Anything alive, plus loose items: the winch takes whatever it can haul. */
+	/** Anything alive, loose items, and parried anvils: the winch takes whatever it can haul. */
 	private static boolean catchable(Entity entity) {
 		if (entity.isSpectator()) {
 			return false;
 		}
 
 		return entity instanceof ItemEntity
-				|| entity instanceof LivingEntity living && living.isAlive();
+				|| entity instanceof LivingEntity living && living.isAlive()
+				|| AnvilParry.isMarkedAnvil(entity);
 	}
 
 	/** Winds the player or the catch in, a tick at a time, until the pull is over. */
@@ -317,6 +319,7 @@ public final class WhiplashManager {
 				Vec3 centre = hook.target.getBoundingBox().getCenter();
 
 				// Only stop once the catch is actually at the player, not two blocks short of them.
+				// A pulled anvil is not parried on arrival: the player has to parry it themselves.
 				if (arrived(player, hook.target)) {
 					hooks.remove();
 					finish(hook);
@@ -441,39 +444,52 @@ public final class WhiplashManager {
 	public static boolean cancel(ServerPlayer player) {
 		Hook hook = HOOKS.remove(player.getUUID());
 
-		// A whiff is not hooked on anything, so there is nothing to cancel.
-		if (hook == null) {
+		if (hook != null) {
+			PULLBACKS.removeIf(pullback -> pullback.player() == player);
+			finish(hook);
+			return true;
+		}
+
+		// A whiff is not hooked on anything, but a punch right after the throw still cuts it.
+		Long thrownAt = THROWN_AT.get(player.getUUID());
+
+		if (thrownAt == null || tick - thrownAt > CANCEL_WINDOW_TICKS) {
 			return false;
 		}
 
-		PULLBACKS.removeIf(pullback -> pullback.player() == player);
-		finish(hook);
+		if (!PULLBACKS.removeIf(pullback -> pullback.player() == player)) {
+			return false;
+		}
+
+		sendRemoval(player);
 		return true;
 	}
 
 	/** Takes the chain away from everyone who can see it, without pulling anything. */
 	private static void finish(Hook hook) {
-		PacketDistributor.sendToPlayersTrackingEntityAndSelf(hook.player,
-				new WhiplashSpawnPayload(hook.player.getId(), -1, 0.0D, 0.0D, 0.0D, 0, 0, true, false));
+		sendRemoval(hook.player);
+	}
+
+	private static void sendRemoval(ServerPlayer player) {
+		PacketDistributor.sendToPlayersTrackingEntityAndSelf(player,
+				new WhiplashSpawnPayload(player.getId(), -1, 0.0D, 0.0D, 0.0D, 0, 0, true, false, false));
 	}
 
 	public static void forgetPlayer(ServerPlayer player) {
 		PULLBACKS.removeIf(pullback -> pullback.player() == player);
-		Hook hook = HOOKS.remove(player.getUUID());
-
-		if (hook != null) {
-			finish(hook);
-		}
+		HOOKS.remove(player.getUUID());
+		THROWN_AT.remove(player.getUUID());
 	}
 
 	public static void clear() {
 		HOOKS.clear();
 		PULLBACKS.clear();
+		THROWN_AT.clear();
 		tick = 0L;
 	}
 
-	/** A whiff whose spear is still coming back. */
-	private record Pullback(ServerPlayer player, long at) {
+	/** A whiff whose spear is still coming back; {@code clinkAt} is where it hit a block, if any. */
+	private record Pullback(ServerPlayer player, long at, Vec3 clinkAt) {
 	}
 
 	private static final class Hook {

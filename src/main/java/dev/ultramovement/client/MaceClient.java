@@ -1,5 +1,6 @@
 package dev.ultramovement.client;
 
+import com.offhandparry.client.OffhandParryClient;
 import dev.ultramovement.movement.ClientMovement;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -18,12 +19,18 @@ import net.neoforged.neoforge.common.NeoForge;
 public final class MaceClient {
     /** Hit-stop length in milliseconds. */
     private static final long FREEZE_MILLIS = 500L;
-    /** Launch speed of the wind burst, in blocks per tick. */
+    /** Base launch speed of the wind burst, in blocks per tick. */
     private static final double WIND_BURST_SPEED = 1.35D;
+    /** Extra launch speed for every block per tick the player was moving when the mace hit. */
+    private static final double WIND_BURST_SPEED_BONUS = 1.0D;
+    /** Minimum upward speed, so a level or downward aim still launches the player off the ground. */
+    private static final double MIN_UPWARD_SPEED = 0.5D;
 
     private static long freezeUntil;
     private static boolean burstPending;
     private static Vec3 burstPoint = Vec3.ZERO;
+    /** Player speed at the moment of the mace hit, so faster hits launch harder after the freeze. */
+    private static double burstPlayerSpeed;
 
     private MaceClient() {
     }
@@ -42,6 +49,9 @@ public final class MaceClient {
         freezeUntil = now + FREEZE_MILLIS;
         burstPending = true;
         burstPoint = new Vec3(x, y, z);
+        LocalPlayer player = Minecraft.getInstance().player;
+        burstPlayerSpeed = player == null ? 0.0D : player.getDeltaMovement().length();
+        OffhandParryClient.onMaceHitFlash();
         ClientMovement.onMaceHit();
     }
 
@@ -64,7 +74,14 @@ public final class MaceClient {
         if (look.lengthSqr() < 1.0E-6D) {
             look = player.getViewVector(1.0F);
         }
-        ClientMovement.startWindBurst(player, look.normalize().scale(WIND_BURST_SPEED));
+        // Launch backward, away from where the player is facing. Moving faster at the hit
+        // makes the burst stronger.
+        double launchSpeed = WIND_BURST_SPEED + burstPlayerSpeed * WIND_BURST_SPEED_BONUS;
+        Vec3 burst = look.normalize().scale(-launchSpeed);
+        if (burst.y < MIN_UPWARD_SPEED) {
+            burst = new Vec3(burst.x, MIN_UPWARD_SPEED, burst.z);
+        }
+        ClientMovement.startWindBurst(player, burst);
 
         if (minecraft.level != null) {
             Vec3 at = burstPoint;
@@ -88,5 +105,6 @@ public final class MaceClient {
         freezeUntil = 0L;
         burstPending = false;
         burstPoint = Vec3.ZERO;
+        burstPlayerSpeed = 0.0D;
     }
 }

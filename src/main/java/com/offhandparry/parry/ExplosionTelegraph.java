@@ -25,6 +25,16 @@ public final class ExplosionTelegraph {
 	private ExplosionTelegraph() {
 	}
 
+	/** Stops a creeper that is flashing the yellow warning from finishing its swell. */
+	public static boolean disarm(Creeper creeper) {
+		if (creeper == null || !NetherMaySquakeConfig.parryExplosions() || creeper.getSwellDir() <= 0) {
+			return false;
+		}
+
+		creeper.setSwellDir(-1);
+		return true;
+	}
+
 	public static void cue(Creeper creeper) {
 		if (!(creeper.level() instanceof ServerLevel level)) {
 			return;

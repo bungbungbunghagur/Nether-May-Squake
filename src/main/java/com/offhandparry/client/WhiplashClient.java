@@ -6,6 +6,7 @@ import java.util.Map;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
 import com.offhandparry.OffhandParry;
 import com.offhandparry.arm.ArmType;
 import com.offhandparry.net.WhiplashSpawnPayload;
@@ -26,6 +27,8 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
@@ -68,7 +71,7 @@ public final class WhiplashClient {
 
 		// Only the local player's throw drives the first-person arm out.
 		if (client.player != null && payload.shooter() == client.player.getId()) {
-			OffhandParryClient.onWhiplashChain(payload.end(), payload.attached(), payload.durationMillis());
+			OffhandParryClient.onWhiplashChain(payload.end(), payload.attached(), payload.flightMillis());
 		}
 
 		if (payload.end()) {
@@ -84,10 +87,10 @@ public final class WhiplashClient {
 		}
 
 		long now = System.currentTimeMillis();
-		Chain chain = new Chain(payload.target(),
+					Chain chain = new Chain(payload.target(),
 				new Vec3(payload.x(), payload.y(), payload.z()),
 				now, Math.max(1L, payload.flightMillis()),
-				now + payload.durationMillis());
+				now + payload.durationMillis(), payload.hitSurface());
 
 		CHAINS.put(payload.shooter(), chain);
 
@@ -131,6 +134,7 @@ public final class WhiplashClient {
 			// takes it from here - a whiff reels home from the same moment.
 			if (chain.flightOver(now)) {
 				chain.stopThrowSound(client);
+				chain.playClink(client);
 			}
 
 			if (shooter == null || (chain.reeling() && now > chain.reelAt + REEL_MILLIS)
@@ -189,11 +193,37 @@ public final class WhiplashClient {
 			}
 
 			bob(bob, pose, event, at);
+			hookedItem(pose, event, buffers, level, shooter, at);
 		}
 
 		pose.popPose();
-		buffers.endBatch(LINE_TYPE);
-		buffers.endBatch(BOB_TYPE);
+		buffers.endBatch();
+	}
+
+	/**
+	 * The thrower's offhand item rides the bob, so the held item leaves the hand and flies out on
+	 * the line the way ULTRAKILL's whiplash spear does.
+	 */
+	private static void hookedItem(PoseStack pose, RenderLevelStageEvent event,
+			MultiBufferSource buffers, ClientLevel level, Entity shooter, Vec3 at) {
+		if (!(shooter instanceof Player player)) {
+			return;
+		}
+
+		ItemStack stack = player.getOffhandItem();
+
+		if (stack.isEmpty()) {
+			return;
+		}
+
+		pose.pushPose();
+		pose.translate(at.x, at.y, at.z);
+		pose.mulPose(event.getCamera().rotation());
+		pose.mulPose(Axis.YP.rotationDegrees(180.0F));
+		pose.scale(0.6F, 0.6F, 0.6F);
+		Minecraft.getInstance().getItemRenderer().renderStatic(stack, ItemDisplayContext.FIXED,
+				LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, pose, buffers, level, 0);
+		pose.popPose();
 	}
 
 	/**
@@ -304,19 +334,46 @@ public final class WhiplashClient {
 		private final long outUntil;
 		/** When the spear stops flying out, which is also when it stops sounding. */
 		private final long flightOverAt;
+		/** True when the hook struck a block surface and should clink at that point. */
+		private final boolean hitSurface;
+		private boolean clinkPlayed;
 		/** The throw's own sound, held so the reel can cut it short. */
 		private SoundInstance throwSound;
 		private long reelAt;
 		private Vec3 reelFrom;
 		private boolean reeling;
 
-		private Chain(int target, Vec3 point, long bornAt, long flightMillis, long outUntil) {
+		private Chain(int target, Vec3 point, long bornAt, long flightMillis, long outUntil,
+				boolean hitSurface) {
 			this.target = target;
 			this.point = point;
 			this.bornAt = bornAt;
 			this.flightMillis = flightMillis;
 			this.outUntil = outUntil;
 			this.flightOverAt = bornAt + flightMillis;
+			this.hitSurface = hitSurface;
+		}
+
+		/**
+		 * The hook struck a surface: the clink plays from the hook's own place on the line, at the
+		 * moment the bob gets there. The volume grows with distance so a long throw is still heard
+		 * from where the hook is, instead of fading out before it reaches the player.
+		 */
+		private void playClink(Minecraft client) {
+			if (!hitSurface || clinkPlayed || client.level == null) {
+				return;
+			}
+
+			clinkPlayed = true;
+			float volume = 1.0F;
+
+			if (client.player != null) {
+				double distance = client.player.position().distanceTo(point);
+				volume = (float) Math.max(1.0D, distance / 8.0D);
+			}
+
+			client.level.playLocalSound(point.x, point.y, point.z,
+					OffhandParry.WHIPLASH_CLINK.get(), SoundSource.PLAYERS, volume, 1.0F, false);
 		}
 
 		/**

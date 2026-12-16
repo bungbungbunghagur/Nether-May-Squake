@@ -25,6 +25,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.player.PlayerRenderer;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.PlayerSkin;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
@@ -32,6 +33,8 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.player.PlayerModelPart;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
@@ -75,6 +78,15 @@ public final class OffhandParryClient {
 	 * main hand's own height is what keeps that one animation reading like a plain punch.
 	 */
 	private static final float PUNCH_LIFT = 0.08F;
+	/**
+	 * How far the held offhand item moves from vanilla's anchor onto the front of the hand, in
+	 * blocks: outward toward the offhand side, slightly up and forward to the hand end of the arm.
+	 */
+	private static final float ITEM_HAND_X = 0.15F;
+	private static final float ITEM_HAND_Y = 0.03F;
+	private static final float ITEM_HAND_Z = -0.33F;
+	/** Tilt of the resting offhand item around its hand anchor, in degrees. */
+	private static final float ITEM_HAND_TILT = 0.0F;
 	/** The knuckleblaster is thrown straight out, so it sits highest of all. */
 	private static final float KNUCKLE_LIFT = 0.54F;
 	/** How long the punch arc runs, matching vanilla's six-tick swing, in milliseconds. */
@@ -144,6 +156,8 @@ public final class OffhandParryClient {
 	private static boolean whiplashLatched;
 	/** When the pull ends, so the arm stays out for as long as the winch is working. */
 	private static long whiplashChainEndMillis;
+	/** How long the spear takes to reach its target, in milliseconds; 0 until the server says. */
+	private static long whiplashFlightMillis;
 	/** Wall-clock start of the knuckleblaster reload, which runs to the end of its cooldown. */
 	private static long reloadStartMillis;
 	/** How long the reload lasts, in milliseconds: the rest of the arm's cooldown. */
@@ -173,6 +187,7 @@ public final class OffhandParryClient {
 		NeoForge.EVENT_BUS.addListener(OffhandParryClient::onRenderPlayerPost);
 		NeoForge.EVENT_BUS.addListener(OffhandParryClient::onKeyInput);
 		NeoForge.EVENT_BUS.addListener(OffhandParryClient::onMouseInput);
+		NeoForge.EVENT_BUS.addListener(AnvilThrowClient::onClientTick);
 		WhiplashClient.register();
 	}
 
@@ -287,8 +302,10 @@ public final class OffhandParryClient {
 		// Letting go of the punch before the blast is what keeps a tap from leaving a shockwave.
 		checkKnuckleRelease();
 
-		// While the deflect clip plays, vanilla's swing would put its own punch on top of it.
-		if (animationSeconds() >= 0.0F && client.player != null) {
+		// While an offhand animation plays, vanilla's swing would put its own punch on top of it.
+		boolean offhandBusy = animationSeconds() >= 0.0F || whiplashStartMillis > 0L
+				|| knucklePunchMillis > 0L || punchStartMillis > 0L;
+		if (offhandBusy && client.player != null) {
 			LocalPlayer player = client.player;
 			player.swinging = false;
 			player.swingTime = 0;
@@ -377,6 +394,7 @@ public final class OffhandParryClient {
 		whiplashStartMillis = System.currentTimeMillis();
 		whiplashLatched = false;
 		whiplashChainEndMillis = 0L;
+		whiplashFlightMillis = 0L;
 		PacketDistributor.sendToServer(new WhiplashPayload(false));
 	}
 
@@ -386,9 +404,7 @@ public final class OffhandParryClient {
 	 * the pull really stops instead of just vanishing from this screen.
 	 */
 	private static void cancelWhiplash() {
-		whiplashStartMillis = 0L;
-		whiplashLatched = false;
-		whiplashChainEndMillis = 0L;
+		resetWhiplash();
 		COOLDOWNS[ArmType.WHIPLASH.ordinal()] = 0;
 		WhiplashClient.cancelLocal();
 		PacketDistributor.sendToServer(new WhiplashPayload(true));
@@ -493,6 +509,11 @@ public final class OffhandParryClient {
 		punchStartMillis = 0L;
 	}
 
+	/** The same white flash a parry gets, played when a mace hits a mob. */
+	public static void onMaceHitFlash() {
+		flashUntil = System.currentTimeMillis() + FLASH_MILLIS;
+	}
+
 	/** True while the hit-stop freeze frame is running. */
 	public static boolean isFreezeFrameActive() {
 		return System.currentTimeMillis() < freezeUntil;
@@ -589,6 +610,20 @@ public final class OffhandParryClient {
 
 			if (reload >= 0.0F) {
 				renderReload(event, reload);
+
+				return;
+			}
+
+			Minecraft client = Minecraft.getInstance();
+			LocalPlayer player = client.player;
+
+			// Even at rest, the offhand hand is drawn under a held item, so the item reads as
+			// held instead of floating in the corner on its own.
+			if (player != null && !event.getItemStack().isEmpty()
+					&& !player.isScoping() && !player.isInvisible()) {
+				drawRestingOffhandArm(event, player);
+				renderRestingItem(event, player);
+				event.setCanceled(true);
 			}
 
 			return;
@@ -608,12 +643,14 @@ public final class OffhandParryClient {
 		PoseStack pose = event.getPoseStack();
 
 		if (!event.getItemStack().isEmpty()) {
-			// Vanilla renders the item after this event, so the transform stays on the stack; the
-			// arm goes under it, so throwing the arm with something in hand still shows the skin.
 			pose.translate(0.0F, HAND_LIFT, 0.0F);
 			applyClip(pose, hand, mirror);
+			pose.pushPose();
 			drawOffhandArm(pose, event.getMultiBufferSource(), event.getPackedLight(), player,
 					0.0F, event.getEquipProgress(), clipArm);
+			pose.popPose();
+			renderHeldItem(pose, event, player, event.getEquipProgress());
+			event.setCanceled(true);
 			return;
 		}
 
@@ -655,12 +692,19 @@ public final class OffhandParryClient {
 		pose.translate(0.0F, PUNCH_LIFT, 0.0F);
 
 		if (!event.getItemStack().isEmpty()) {
-			// Vanilla draws the held item after this event; throw it forward with the arm under it.
-			float thrust = Mth.sin(progress * Mth.PI);
-			pose.translate(0.0F, -0.08F * thrust, -0.30F * thrust);
-			pose.mulPose(Axis.XP.rotationDegrees(-18.0F * thrust));
 			drawOffhandArm(pose, event.getMultiBufferSource(), event.getPackedLight(), player,
 					progress, event.getEquipProgress(), punchArm);
+			pose.pushPose();
+			float side = player.getMainArm() == HumanoidArm.LEFT ? 1.0F : -1.0F;
+			float root = Mth.sqrt(progress);
+			float drop = -0.3F * Mth.sin(root * (float) Math.PI);
+			float lift = 0.4F * Mth.sin(root * (float) Math.PI * 2.0F);
+			float back = -0.4F * Mth.sin(progress * (float) Math.PI);
+			pose.translate(side * drop, lift, back);
+			applyPunchSwing(pose, player, progress);
+			renderHeldItem(pose, event, player, event.getEquipProgress());
+			pose.popPose();
+			event.setCanceled(true);
 
 			return;
 		}
@@ -674,6 +718,17 @@ public final class OffhandParryClient {
 
 		// Vanilla would draw the same arm again after this event.
 		event.setCanceled(true);
+	}
+
+	/** The vanilla hand-jab swing, so a held item punches with the arm. */
+	private static void applyPunchSwing(PoseStack pose, LocalPlayer player, float progress) {
+		int i = player.getMainArm() == HumanoidArm.LEFT ? 1 : -1;
+		float f = Mth.sin(progress * progress * (float) Math.PI);
+		pose.mulPose(Axis.YP.rotationDegrees(i * (45.0F + f * -20.0F)));
+		float g = Mth.sin(Mth.sqrt(progress) * (float) Math.PI);
+		pose.mulPose(Axis.ZP.rotationDegrees(i * g * -20.0F));
+		pose.mulPose(Axis.XP.rotationDegrees(g * -80.0F));
+		pose.mulPose(Axis.YP.rotationDegrees(i * -45.0F));
 	}
 
 	/** 0..1 through the punch arc on wall clock, or a negative value when no punch is playing. */
@@ -784,45 +839,71 @@ public final class OffhandParryClient {
 	 * True while the arm is thrown out or holding a catch: the winch is busy, so it cannot throw
 	 * again until it starts reeling the spear home.
 	 */
+	private static void resetWhiplash() {
+		whiplashStartMillis = 0L;
+		whiplashLatched = false;
+		whiplashChainEndMillis = 0L;
+		whiplashFlightMillis = 0L;
+	}
+
+	/**
+	 * When the pullback animation begins: the moment the whiplash starts to come home. A whiff
+	 * turns back once the spear has flown its flight, and a catch comes home once the winch lets
+	 * go, which the server reports with the end of the pull. Negative while a catch is still being
+	 * pulled and the arm is holding its last throw frame.
+	 */
+	private static long whiplashReelStart() {
+		long throwEnd = whiplashStartMillis + WHIPLASH_WINDUP_MILLIS + WHIPLASH_THROW_MILLIS;
+
+		if (whiplashLatched) {
+			return whiplashChainEndMillis > 0L ? Math.max(throwEnd, whiplashChainEndMillis) : -1L;
+		}
+
+		long pullback = whiplashFlightMillis > 0L
+				? whiplashStartMillis + whiplashFlightMillis
+				: throwEnd + WHIPLASH_MISS_HOLD_MILLIS;
+
+		// The throw always finishes first, so the pullback never plays on top of it.
+		return Math.max(throwEnd, pullback);
+	}
+
 	private static boolean whiplashHolding() {
 		if (whiplashStartMillis <= 0L) {
 			return false;
 		}
 
-		long out = WHIPLASH_WINDUP_MILLIS + WHIPLASH_THROW_MILLIS;
-		long holdEnd = whiplashLatched
-				? Math.max(whiplashStartMillis + out, whiplashChainEndMillis)
-				: whiplashStartMillis + out + WHIPLASH_MISS_HOLD_MILLIS;
+		long reelStart = whiplashReelStart();
 
-		// The bob is still on its way home after the winch lets go, and the arm does not reset
-		// until it is back in the hand.
-		return System.currentTimeMillis() < holdEnd + WHIPLASH_REEL_MILLIS;
+		// A catch still on the winch is holding the arm out. Once the reel starts, the bob is on
+		// its way home and the arm does not reset until it is back in the hand.
+		return reelStart < 0L || System.currentTimeMillis() < reelStart + WHIPLASH_REEL_MILLIS;
 	}
 
 	/**
 	 * The spear's chain for the local player: a hit holds the arm out for as long as the winch
 	 * works, and the end of the pull is what starts the reel.
 	 */
-	public static void onWhiplashChain(boolean end, boolean attached, int durationMillis) {
+	public static void onWhiplashChain(boolean end, boolean attached, int flightMillis) {
 		if (whiplashStartMillis <= 0L) {
 			return;
 		}
 
 		if (end) {
-			whiplashChainEndMillis = System.currentTimeMillis();
-
-			// The hooked catch has reached the player's hitbox: the arm resets right here, with
-			// no cooldown and nothing left to wait for.
 			if (whiplashLatched) {
-				whiplashStartMillis = 0L;
-				whiplashLatched = false;
-				whiplashChainEndMillis = 0L;
-				COOLDOWNS[ArmType.WHIPLASH.ordinal()] = 0;
+				// The catch is home: the arm lets go of the throw and starts its pullback now.
+				whiplashChainEndMillis = System.currentTimeMillis();
+			} else {
+				// A whiff was taken away early, so there is nothing to reel in.
+				resetWhiplash();
 			}
+
+			COOLDOWNS[ArmType.WHIPLASH.ordinal()] = 0;
 		} else {
 			whiplashLatched = attached;
+			whiplashFlightMillis = flightMillis;
+
 			if (attached) {
-				whiplashChainEndMillis = System.currentTimeMillis() + durationMillis;
+				whiplashChainEndMillis = 0L;
 			}
 		}
 	}
@@ -859,15 +940,12 @@ public final class OffhandParryClient {
 
 		long now = System.currentTimeMillis();
 		long elapsed = now - whiplashStartMillis;
-		long out = WHIPLASH_WINDUP_MILLIS + WHIPLASH_THROW_MILLIS;
-		long holdEnd = whiplashLatched
-				? Math.max(whiplashStartMillis + out, whiplashChainEndMillis)
-				: whiplashStartMillis + out + WHIPLASH_MISS_HOLD_MILLIS;
+		long windupEnd = WHIPLASH_WINDUP_MILLIS;
+		long throwEnd = windupEnd + WHIPLASH_THROW_MILLIS;
+		long reelStart = whiplashReelStart();
 
-		if (now >= holdEnd + WHIPLASH_REEL_MILLIS) {
-			whiplashStartMillis = 0L;
-			whiplashLatched = false;
-			whiplashChainEndMillis = 0L;
+		if (reelStart >= 0L && now >= reelStart + WHIPLASH_REEL_MILLIS) {
+			resetWhiplash();
 
 			return null;
 		}
@@ -876,21 +954,24 @@ public final class OffhandParryClient {
 		float cock;
 		float shudder = 0.0F;
 
-		if (elapsed < WHIPLASH_WINDUP_MILLIS) {
-			float wind = elapsed / (float) WHIPLASH_WINDUP_MILLIS;
+		if (elapsed < windupEnd) {
+			// Wind-up on its own: the arm draws back before the throw starts.
+			float wind = elapsed / (float) windupEnd;
 			cock = 1.0F - (1.0F - wind) * (1.0F - wind);
 			reach = 0.0F;
-		} else if (elapsed < out) {
-			float thrown = (elapsed - WHIPLASH_WINDUP_MILLIS) / (float) WHIPLASH_THROW_MILLIS;
-			cock = 1.0F - Mth.clamp(thrown / 0.45F, 0.0F, 1.0F);
+		} else if (elapsed < throwEnd) {
+			// The throw on its own: from wound back to straight out, with no pullback in it.
+			float thrown = (elapsed - windupEnd) / (float) WHIPLASH_THROW_MILLIS;
+			cock = 1.0F - thrown;
 			reach = 1.0F - (1.0F - thrown) * (1.0F - thrown);
-		} else if (now < holdEnd) {
-			// Out and taut: the winch keeps ticking over while it pulls.
+		} else if (reelStart < 0L || now < reelStart) {
+			// Hold the throw's last frame until the whiplash starts its pullback. A catch still
+			// being pulled keeps the winch's shudder; a whiff holds still.
 			reach = 1.0F;
 			cock = 0.0F;
-			shudder = 0.009F * Mth.sin(now * 0.045F);
+			shudder = whiplashLatched ? 0.009F * Mth.sin(now * 0.045F) : 0.0F;
 		} else {
-			float reel = (now - holdEnd) / (float) WHIPLASH_REEL_MILLIS;
+			float reel = (now - reelStart) / (float) WHIPLASH_REEL_MILLIS;
 			reach = (1.0F - reel) * (1.0F - reel);
 			// The hand is hauled back past its rest pose, then settles.
 			cock = 0.55F * Mth.sin(reel * Mth.PI);
@@ -912,12 +993,14 @@ public final class OffhandParryClient {
 		boolean mirror = player.getMainArm() == HumanoidArm.LEFT;
 
 		if (!event.getItemStack().isEmpty()) {
-			// Vanilla draws the held item after this event, so the transform stays on the stack,
-			// with the arm thrown out under it.
+			// The item rides the whiplash bob, so only the throwing arm is drawn in the hand here.
 			pose.translate(0.0F, HAND_LIFT, 0.0F);
 			applyWhiplash(pose, sample, mirror);
+			pose.pushPose();
 			drawOffhandArm(pose, event.getMultiBufferSource(), event.getPackedLight(), player,
 					0.0F, event.getEquipProgress(), ArmType.WHIPLASH);
+			pose.popPose();
+			event.setCanceled(true);
 
 			return;
 		}
@@ -980,12 +1063,13 @@ public final class OffhandParryClient {
 		pose.translate(0.0F, KNUCKLE_LIFT * extension, 0.0F);
 
 		if (!event.getItemStack().isEmpty()) {
-			// Vanilla draws the held item after this event, so the transform stays on the stack,
-			// with the arm punch held out underneath it.
-			pose.translate(0.0F, -0.06F * extension, -0.26F * extension);
-			pose.mulPose(Axis.XP.rotationDegrees(-14.0F * extension));
+			applyKnuckle(pose, extension, mirror);
+			pose.pushPose();
 			drawOffhandArm(pose, event.getMultiBufferSource(), event.getPackedLight(), player,
 					0.0F, event.getEquipProgress(), knuckleArm);
+			pose.popPose();
+			renderHeldItem(pose, event, player, event.getEquipProgress());
+			event.setCanceled(true);
 
 			return;
 		}
@@ -1059,12 +1143,14 @@ public final class OffhandParryClient {
 		float slide = Math.min(1.0F, progress / 0.06F);
 
 		if (!event.getItemStack().isEmpty()) {
-			// Vanilla draws the held item after this event, so the transform stays on the stack,
-			// with the reloading arm under it.
-			pose.translate(0.0F, -0.5F * (1.0F - slide) + 0.24F * height, -0.06F * Math.abs(height));
-			pose.mulPose(Axis.XP.rotationDegrees(16.0F * height));
+			pose.translate(0.0F, -0.5F * (1.0F - slide), 0.0F);
+			applyReload(pose, progress, height, mirror);
+			pose.pushPose();
 			drawOffhandArm(pose, event.getMultiBufferSource(), event.getPackedLight(), player,
 					0.0F, event.getEquipProgress(), reloadArm);
+			pose.popPose();
+			renderHeldItem(pose, event, player, event.getEquipProgress());
+			event.setCanceled(true);
 
 			return;
 		}
@@ -1117,6 +1203,42 @@ public final class OffhandParryClient {
 		pose.translate(anchorX, anchorY, anchorZ);
 		pose.mulPose(Axis.XP.rotationDegrees(18.0F * height));
 		pose.translate(-anchorX, -anchorY, -anchorZ);
+	}
+
+	/** Draws the held offhand item flat and facing the player, on the hand anchor. */
+	private static void renderHeldItem(PoseStack pose, RenderHandEvent event, LocalPlayer player,
+			float equipProgress) {
+		float side = player.getMainArm() == HumanoidArm.LEFT ? 1.0F : -1.0F;
+		pose.pushPose();
+		pose.translate(side * 0.56F + side * ITEM_HAND_X,
+				-0.52F + equipProgress * -0.6F + ITEM_HAND_Y, -0.72F + ITEM_HAND_Z);
+		drawFlatItem(pose, event.getMultiBufferSource(), event.getPackedLight(), player,
+				event.getItemStack(), side);
+		pose.popPose();
+	}
+
+	/** The resting item sits flat on the front of the resting arm's hand. */
+	private static void renderRestingItem(RenderHandEvent event, LocalPlayer player) {
+		renderHeldItem(event.getPoseStack(), event, player, event.getEquipProgress());
+	}
+
+	/** Renders the item as a flat sprite facing the player, upright in the screen plane. */
+	private static void drawFlatItem(PoseStack pose, MultiBufferSource buffers, int light,
+			LocalPlayer player, ItemStack stack, float side) {
+		pose.mulPose(Axis.YP.rotationDegrees(180.0F));
+		pose.mulPose(Axis.ZP.rotationDegrees(-side * ITEM_HAND_TILT));
+		pose.scale(0.5F, 0.5F, 0.5F);
+		Minecraft.getInstance().getItemRenderer().renderStatic(player, stack, ItemDisplayContext.FIXED,
+				false, pose, buffers, player.level(), light, OverlayTexture.NO_OVERLAY, 0);
+	}
+
+	/** Draws the resting offhand arm with vanilla's own first-person rotation and position. */
+	private static void drawRestingOffhandArm(RenderHandEvent event, LocalPlayer player) {
+		PoseStack pose = event.getPoseStack();
+		pose.pushPose();
+		drawOffhandArm(pose, event.getMultiBufferSource(), event.getPackedLight(), player,
+				0.0F, event.getEquipProgress(), ArmClientState.local());
+		pose.popPose();
 	}
 
 	/**

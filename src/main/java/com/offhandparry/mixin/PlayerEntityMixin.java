@@ -6,6 +6,7 @@ import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
 
@@ -25,6 +26,12 @@ public abstract class PlayerEntityMixin {
 			return;
 		}
 
+		// A successful parry makes the player immune to every kind of damage until its hit-stop ends.
+		if (ParryManager.isParryGuarded(player)) {
+			cir.setReturnValue(false);
+			return;
+		}
+
 		// A belowland instant kill that hits again on the next tick stays parried for a moment.
 		if (ParryManager.tryBelowlandAfterglow(player, source)) {
 			cir.setReturnValue(false);
@@ -32,6 +39,13 @@ public abstract class PlayerEntityMixin {
 		}
 
 		if (!ParryManager.isParrying(player)) {
+			return;
+		}
+
+		// Falling anvils: the hit is turned aside and the anvil bounces back up.
+		if (source.getDirectEntity() instanceof FallingBlockEntity falling
+				&& ParryManager.tryDeflectAnvil(player, falling, amount)) {
+			cir.setReturnValue(false);
 			return;
 		}
 

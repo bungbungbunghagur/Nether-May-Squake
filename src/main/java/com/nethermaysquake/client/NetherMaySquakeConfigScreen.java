@@ -56,6 +56,14 @@ public final class NetherMaySquakeConfigScreen {
 				.setSaveConsumer(NetherMaySquakeConfig::setParryDamageMultiplier)
 				.build());
 
+		arms.addEntry(eb.startIntSlider(
+						Component.translatable("config.offhandparry.maxAnvilParries"),
+						NetherMaySquakeConfig.maxAnvilParries(), 1, 20)
+				.setDefaultValue(2)
+				.setTooltip(Component.translatable("config.offhandparry.maxAnvilParries.tooltip"))
+				.setSaveConsumer(NetherMaySquakeConfig::setMaxAnvilParries)
+				.build());
+
 		arms.addEntry(eb.startBooleanToggle(
 						Component.translatable("config.offhandparry.armSkins"),
 						NetherMaySquakeConfig.armSkins())
@@ -354,10 +362,25 @@ public final class NetherMaySquakeConfigScreen {
 				.setTooltip(Component.translatable("config.nethermaysquake.hud.hideHunger.tooltip"))
 				.setSaveConsumer(v -> cfg.hideHungerBar = v)
 				.build());
+		hud.addEntry(eb.startBooleanToggle(Component.translatable("config.nethermaysquake.hud.ultrakill"), cfg.ultrakillHud)
+				.setDefaultValue(true)
+				.setTooltip(Component.translatable("config.nethermaysquake.hud.ultrakill.tooltip"))
+				.setSaveConsumer(v -> cfg.ultrakillHud = v)
+				.build());
+		hud.addEntry(eb.startBooleanToggle(Component.translatable("config.nethermaysquake.hud.crosshairDash"), cfg.showCrosshairDashBars)
+				.setDefaultValue(true)
+				.setTooltip(Component.translatable("config.nethermaysquake.hud.crosshairDash.tooltip"))
+				.setSaveConsumer(v -> cfg.showCrosshairDashBars = v)
+				.build());
 		hud.addEntry(eb.startBooleanToggle(Component.translatable("config.nethermaysquake.hud.centerHand"), cfg.centerMainHand)
 				.setDefaultValue(false)
 				.setTooltip(Component.translatable("config.nethermaysquake.hud.centerHand.tooltip"))
 				.setSaveConsumer(v -> cfg.centerMainHand = v)
+				.build());
+		hud.addEntry(eb.startBooleanToggle(Component.translatable("config.nethermaysquake.hud.speedometer"), cfg.speedometer)
+				.setDefaultValue(false)
+				.setTooltip(Component.translatable("config.nethermaysquake.hud.speedometer.tooltip"))
+				.setSaveConsumer(v -> cfg.speedometer = v)
 				.build());
 
 		// The arms entries write the spec as they are edited; this flushes the movement fields into

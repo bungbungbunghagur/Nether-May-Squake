@@ -69,10 +69,25 @@ public final class ProjectileWindup {
 		return true;
 	}
 
+	/** True while this mob is holding a yellow-flashed shot back. */
+	public static boolean isWindingUp(Entity shooter) {
+		if (shooter == null) {
+			return false;
+		}
+
+		for (Held entry : HELD) {
+			if (entry.projectile.getOwner() == shooter && !entry.projectile.isRemoved()) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	/**
-	 * A punch landing on a shooter while its shot is still held back parries the attack before it is
-	 * ever fired: the held projectile is dropped and the mob gets nothing away. This is the parry
-	 * the indicator has been asking for, taken while the icon is still hanging there.
+	 * A punch or mace hit landing on a shooter while its shot is still held back parries the attack
+	 * before it is ever fired: the held projectile is dropped and the mob gets nothing away. This
+	 * is the parry the indicator has been asking for, taken while the icon is still hanging there.
 	 *
 	 * @return true if the mob was mid-windup and its shot was taken off it
 	 */

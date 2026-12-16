@@ -30,6 +30,8 @@
 	"config.offhandparry.parryExplosions.tooltip": "An explosion caught by the parry window deals no damage and no knockback.",
 	"config.offhandparry.parryDamageMultiplier": "Parry Damage Multiplier",
 	"config.offhandparry.parryDamageMultiplier.tooltip": "How hard a parry hits back, as a multiple of the hit it turned aside. 2 doubles every parry type: riposte, reflected projectile, parried TNT and boosted shot.",
+	"config.offhandparry.maxAnvilParries": "Max anvil parries",
+	"config.offhandparry.maxAnvilParries.tooltip": "How many times an anvil can hit a mob before it breaks on the last hit. Every parry also raises its damage. 2 by default.",
 	"config.offhandparry.armSkins": "Arm Skins",
 	"config.offhandparry.armSkins.tooltip": "Draw the arm skin on the offhand arm, in first person and in the world.",
 	"config.offhandparry.category.whiplash": "Whiplash",

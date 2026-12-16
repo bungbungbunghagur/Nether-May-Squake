@@ -11,6 +11,7 @@ import java.util.UUID;
 
 import com.offhandparry.OffhandParry;
 import com.offhandparry.arm.ArmType;
+import com.offhandparry.compat.HealthBarCompat;
 import com.offhandparry.compat.StyleMeterCompat;
 import com.nethermaysquake.compat.BelowlandCompat;
 import com.nethermaysquake.config.NetherMaySquakeConfig;
@@ -33,10 +34,13 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.entity.item.PrimedTnt;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
@@ -45,6 +49,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.server.ServerLifecycleHooks;
 
 import org.joml.Vector3f;
 
@@ -63,11 +68,15 @@ public final class ParryManager {
 	public static final int WINDOW_TICKS = 14;
 	/** Hit-stop length, in server ticks (0.5s), when parrying in singleplayer. */
 	private static final int FREEZE_TICKS = 10;
+	/** Damage is ignored for this long after a successful parry, until the hit-stop ends. */
+	private static final int PARRY_GUARD_TICKS = FREEZE_TICKS;
 	/** Speed range for a reflected projectile, in blocks per tick. */
 	private static final double MIN_REFLECT_SPEED = 1.6D;
 	private static final double MAX_REFLECT_SPEED = 3.5D;
 	/** Health restored by a successful parry, in health points (20 HP = 10 hearts). */
 	private static final float PARRY_HEAL = 20.0F;
+	/** Damage returned to a belowland mob whose instant-kill hit is parried: 20 hearts. */
+	private static final float BELOWLAND_PARRY_DAMAGE = 40.0F;
 	/** How far in front of the eyes the punch reaches, in blocks. */
 	private static final double PUNCH_REACH = 2.6D;
 	/** How close primed TNT must be to be caught by the swing. */
@@ -133,6 +142,8 @@ public final class ParryManager {
 	/** Server whose world is frozen for the parry hit-stop, if any. */
 	private static MinecraftServer frozenServer;
 	private static int freezeTicks;
+	/** Per player, the tick until which all damage is ignored after a parry. */
+	private static final Map<UUID, Long> PARRY_GUARD = new HashMap<>();
 
 	private ParryManager() {
 	}
@@ -152,6 +163,9 @@ public final class ParryManager {
 		if (arm.knuckleblaster() && !KNUCKLE_HELD.add(player.getUUID())) {
 			return;
 		}
+
+		// A punch with either fist cuts a hooked whiplash loose.
+		cancelWhiplash(player);
 
 		// Each arm cools down on its own, which is what lets the other arm punch instead. The
 		// knuckleblaster waits for its button, so its clock is started in releaseKnuckle.
@@ -270,7 +284,28 @@ public final class ParryManager {
 		CUES.removeIf(cue -> cue.player() == player);
 		KNUCKLE_HELD.remove(player.getUUID());
 		LAST_SHOT.remove(player.getUUID());
+		PARRY_GUARD.remove(player.getUUID());
 		WhiplashManager.forgetPlayer(player);
+	}
+
+	/** True right after a successful parry: no damage applies until the hit-stop is over. */
+	public static boolean isParryGuarded(ServerPlayer player) {
+		Long until = PARRY_GUARD.get(player.getUUID());
+
+		if (until == null) {
+			return false;
+		}
+
+		if (tick >= until) {
+			PARRY_GUARD.remove(player.getUUID());
+			return false;
+		}
+
+		return true;
+	}
+
+	private static void guardParry(ServerPlayer player) {
+		PARRY_GUARD.put(player.getUUID(), tick + PARRY_GUARD_TICKS);
 	}
 
 	/** True while a projectile is already parried and waiting to be turned around. */
@@ -311,6 +346,7 @@ public final class ParryManager {
 		}
 
 		consume(state);
+		guardParry(player);
 		DEFLECTED.put(projectile.getId(), new Deflected(player, projectile, projectile.getOwner(),
 				projectile.getX(), projectile.getY(), projectile.getZ()));
 		return true;
@@ -352,20 +388,68 @@ public final class ParryManager {
 		if (damage > 0.0F) {
 			resolvingMelee = true;
 
-					try {
-					// The hit goes straight back to the attacker, credited to the parrier, at the
-					// configured multiple: twice the damage by default. Belowland's instant-kill hits
-					// reflect a capped hit instead of a lethal number that would overflow.
-					float base = BelowlandCompat.isBelowlandEntity(attacker) && damage > 40.0F
-							? 40.0F : damage;
-					attacker.hurt(ModDamage.of(player, ModDamage.RIPOSTE),
-							(float) (base * NetherMaySquakeConfig.parryDamageMultiplier()));
+			try {
+				// Belowland's instant-kill hits return a flat 20 hearts instead of the lethal
+				// number, so the parry cannot overflow and kill the mob outright.
+				float riposte = BelowlandCompat.isBelowlandEntity(attacker)
+						? BELOWLAND_PARRY_DAMAGE
+						: (float) (damage * NetherMaySquakeConfig.parryDamageMultiplier());
+				attacker.hurt(ModDamage.of(player, ModDamage.RIPOSTE), riposte);
 			} finally {
 				resolvingMelee = false;
 			}
 		}
 
 		parryEffects(player, attacker.getX(), attacker.getEyeY() - 0.2, attacker.getZ(), false);
+		return true;
+	}
+
+	/**
+	 * A mace hit landing on a mob that is flashing the yellow parry warning takes the telegraphed
+	 * attack away, like a parry taken with the mace instead of the offhand arm. It gives the
+	 * same +PARRY style bonus and heals like any other parry, but the mace's own hit-stop is left
+	 * to the landed mace hit.
+	 *
+	 * @return true if the mob was showing the yellow warning and its attack was cancelled
+	 */
+	public static boolean tryMaceParry(ServerPlayer player, LivingEntity target) {
+		if (player == null || target == null || target == player
+				|| !player.getMainHandItem().is(Items.MACE)) {
+			return false;
+		}
+
+		boolean disarmed = false;
+
+		if (target instanceof Mob mob && ProjectileWindup.disarm(mob)) {
+			disarmed = true;
+		}
+
+		if (target instanceof Creeper creeper && ExplosionTelegraph.disarm(creeper)) {
+			disarmed = true;
+		}
+
+		if (!disarmed) {
+			return false;
+		}
+
+		ServerLevel level = (ServerLevel) player.level();
+
+		if (player.getHealth() < player.getMaxHealth()) {
+			player.heal(PARRY_HEAL);
+			level.playSound(null, player.getX(), player.getY(), player.getZ(),
+					ModSounds.HP_GET.get(), SoundSource.PLAYERS, 0.8F, 1.0F);
+		}
+
+		level.playSound(null, target.getX(), target.getEyeY() - 0.2D, target.getZ(),
+				OffhandParry.PARRY_SOUND.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
+		level.sendParticles(PARRY_SPARK, target.getX(), target.getEyeY() - 0.2D, target.getZ(),
+				18, 0.3, 0.3, 0.3, 0.02);
+		level.sendParticles(ParticleTypes.ELECTRIC_SPARK, target.getX(), target.getEyeY() - 0.2D,
+				target.getZ(), 10, 0.25, 0.25, 0.25, 0.12);
+		level.sendParticles(ParticleTypes.END_ROD, target.getX(), target.getEyeY() - 0.2D,
+				target.getZ(), 4, 0.15, 0.15, 0.15, 0.04);
+
+		StyleMeterCompat.onParry(player);
 		return true;
 	}
 
@@ -404,6 +488,11 @@ public final class ParryManager {
 		LivingEntity attacker = direct instanceof LivingEntity living && living != player && living.isAlive()
 				? living : null;
 
+		if (attacker == null && !BelowlandCompat.isStardialType(source)
+				&& BelowlandCompat.isBelowlandAttack(source)) {
+			attacker = BelowlandCompat.nearestBelowlandMob(player, 12.0D);
+		}
+
 		if (attacker != null) {
 			Vec3 away = attacker.position().subtract(player.position());
 			if (away.lengthSqr() > 1.0E-4) {
@@ -412,9 +501,7 @@ public final class ParryManager {
 			if (amount > 0.0F) {
 				resolvingMelee = true;
 				try {
-					float base = Math.min(amount, 40.0F);
-					attacker.hurt(ModDamage.of(player, ModDamage.RIPOSTE),
-							(float) (base * NetherMaySquakeConfig.parryDamageMultiplier()));
+					attacker.hurt(ModDamage.of(player, ModDamage.RIPOSTE), BELOWLAND_PARRY_DAMAGE);
 				} finally {
 					resolvingMelee = false;
 				}
@@ -445,6 +532,70 @@ public final class ParryManager {
 	/** Remaining ticks of a multi-tick belowland instant kill after one of its hits was parried. */
 	public static boolean tryBelowlandAfterglow(ServerPlayer player, DamageSource source) {
 		return BelowlandCompat.consumeParryGrace(player, source);
+	}
+
+	/**
+	 * A falling anvil caught by the parry window: the hit is cancelled and the anvil bounces up,
+	 * starting or continuing its parried chain.
+	 */
+	public static boolean tryDeflectAnvil(ServerPlayer player, FallingBlockEntity anvil, float amount) {
+		ParryState state = STATES.get(player.getUUID());
+
+		if (resolvingMelee || state == null || tick >= state.activeUntil) {
+			return false;
+		}
+
+		if (!AnvilParry.isAnvil(anvil)) {
+			return false;
+		}
+
+		consume(state);
+		AnvilParry.parry(player, anvil, true);
+		anvilParryEffects(player, anvil);
+		return true;
+	}
+
+	/** White flash, sound, heal and style bonus for a parried anvil. */
+	static void anvilParryEffects(ServerPlayer player, FallingBlockEntity anvil) {
+		parryEffects(player, anvil.getX(), anvil.getY() + anvil.getBbHeight() * 0.5D,
+				anvil.getZ(), false);
+	}
+
+	/**
+	 * A parry window catches a falling anvil that is coming down on the player, even before it lands
+	 * and hurts them, and bounces it back up.
+	 */
+	private static void parryFallingAnvils() {
+		if (STATES.isEmpty()) {
+			return;
+		}
+
+		MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+
+		if (server == null) {
+			return;
+		}
+
+		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+			ParryState state = STATES.get(player.getUUID());
+
+			if (state == null || tick >= state.activeUntil) {
+				continue;
+			}
+
+			AABB area = player.getBoundingBox().inflate(1.0D, 2.0D, 1.0D);
+			List<FallingBlockEntity> anvils = player.level().getEntitiesOfClass(FallingBlockEntity.class,
+					area, AnvilParry::isAnvil);
+
+			if (anvils.isEmpty()) {
+				continue;
+			}
+
+			consume(state);
+			FallingBlockEntity anvil = anvils.get(0);
+			AnvilParry.parry(player, anvil, true);
+			anvilParryEffects(player, anvil);
+		}
 	}
 
 	/** Freezes the singleplayer world for a mace hit-stop, matching the client freeze frame. */
@@ -518,6 +669,13 @@ public final class ParryManager {
 		// indicator was asking for - struck early rather than waited out.
 		boolean parried = canParryWith(arm) && target instanceof Mob mob
 				&& ProjectileWindup.disarm(mob);
+
+		// A plain punch on a tall mob or one with a health bar is +DISRESPECT; disarming a parry
+		// is still a parry and does not count.
+		if (connected && !parried && !(target instanceof Player)
+				&& (target.getBbHeight() > 2.0F || HealthBarCompat.hasHealthBar(target))) {
+			StyleMeterCompat.onDisrespect(player);
+		}
 
 		if (parried) {
 			// Spent: one punch is one parry, whether the hit was turned aside on its way in or
@@ -1020,6 +1178,7 @@ public final class ParryManager {
 	}
 
 	private static void hitStop(ServerPlayer player, boolean deflect, ArmType arm) {
+		guardParry(player);
 		PacketDistributor.sendToPlayer(player, new ParryHitPayload(deflect, arm));
 		freezeForHitStop(player);
 	}
@@ -1082,10 +1241,12 @@ public final class ParryManager {
 	public static void tick() {
 		tick++;
 		updateFreeze();
+		parryFallingAnvils();
 		flushDeflected();
 		flushBlasts();
 		flushCues();
 		WhiplashManager.tick();
+		AnvilParry.tick();
 
 		if (tick % 40 == 0) {
 			PARRIED_TNT.values().removeIf(stamp -> tick - stamp > BOOST_MEMORY_TICKS);
@@ -1119,6 +1280,7 @@ public final class ParryManager {
 		SELECTED.clear();
 		DEFLECTED.clear();
 		LAST_SHOT.clear();
+		PARRY_GUARD.clear();
 		PARRIED_TNT.clear();
 		REFLECTED.clear();
 		BOOSTED_PROJECTILES.clear();
@@ -1126,6 +1288,7 @@ public final class ParryManager {
 		CUES.clear();
 		KNUCKLE_HELD.clear();
 		WhiplashManager.clear();
+		AnvilParry.clear();
 		BelowlandCompat.clearGrace();
 		resolvingMelee = false;
 

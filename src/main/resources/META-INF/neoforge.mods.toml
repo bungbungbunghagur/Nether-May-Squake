@@ -6,6 +6,7 @@ license = "MIT"
 modId = "nethermaysquake"
 version = "${version}"
 displayName = "Nether May Squake"
+logoFile = "icon.png"
 authors = "Nether May Squake"
 description = '''
 ULTRAKILL style arms and movement in one mod.

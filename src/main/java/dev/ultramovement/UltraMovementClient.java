@@ -2,14 +2,17 @@ package dev.ultramovement;
 
 import dev.ultramovement.client.DashIndicatorLayer;
 import dev.ultramovement.client.MaceClient;
+import dev.ultramovement.client.UltraHudLayer;
 import dev.ultramovement.movement.ClientMovement;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
+import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
@@ -25,6 +28,8 @@ public final class UltraMovementClient {
 	public static KeyMapping dashKey;
 	/** Set only by a real button press, never by the key repeat of a held button. */
 	private static boolean dashPressPending;
+	/** Set only by a real jump press, never by the key repeat of a held button. */
+	private static boolean jumpPressPending;
 
 	private UltraMovementClient() {
 	}
@@ -33,6 +38,7 @@ public final class UltraMovementClient {
 		modBus.addListener(UltraMovementClient::registerKeys);
 		modBus.addListener(UltraMovementClient::registerGuiLayers);
 		NeoForge.EVENT_BUS.addListener(UltraMovementClient::onClientTick);
+		NeoForge.EVENT_BUS.addListener(UltraMovementClient::onMovementInput);
 		NeoForge.EVENT_BUS.addListener(UltraMovementClient::onKeyInput);
 		NeoForge.EVENT_BUS.addListener(UltraMovementClient::onMouseInput);
 		MaceClient.register();
@@ -45,10 +51,17 @@ public final class UltraMovementClient {
 
 	private static void registerGuiLayers(RegisterGuiLayersEvent event) {
 		event.registerAbove(VanillaGuiLayers.CROSSHAIR, UltraMovement.id("dash_charges"), new DashIndicatorLayer());
+		event.registerAbove(VanillaGuiLayers.HOTBAR, UltraMovement.id("ultrakill_hud"), new UltraHudLayer());
 	}
 
 	private static void onClientTick(ClientTickEvent.Post event) {
 		ClientMovement.tick(Minecraft.getInstance());
+	}
+
+	private static void onMovementInput(MovementInputUpdateEvent event) {
+		if (event.getEntity() instanceof LocalPlayer player && ClientMovement.suppressHeldGroundJump(player)) {
+			event.getInput().jumping = false;
+		}
 	}
 
 	private static void onKeyInput(InputEvent.Key event) {
@@ -65,11 +78,14 @@ public final class UltraMovementClient {
 
 	private static void rawPress(InputConstants.Key key) {
 		Minecraft client = Minecraft.getInstance();
-		if (client.player == null || client.screen != null || dashKey == null) {
+		if (client.player == null || client.screen != null) {
 			return;
 		}
-		if (dashKey.getKey().equals(key)) {
+		if (dashKey != null && dashKey.getKey().equals(key)) {
 			dashPressPending = true;
+		}
+		if (client.options.keyJump != null && client.options.keyJump.getKey().equals(key)) {
+			jumpPressPending = true;
 		}
 	}
 
@@ -88,5 +104,27 @@ public final class UltraMovementClient {
 			return true;
 		}
 		return false;
+	}
+
+	/**
+	 * One real press of the jump button. Vanilla click events are drained because the OS key repeat
+	 * of a held key also sends them, which would make a held jump count as a fresh press.
+	 */
+	public static boolean consumeJumpPress() {
+		Minecraft client = Minecraft.getInstance();
+		if (client.options.keyJump != null) {
+			while (client.options.keyJump.consumeClick()) {
+				// Drained on purpose: only a real press may jump.
+			}
+		}
+		if (jumpPressPending) {
+			jumpPressPending = false;
+			return true;
+		}
+		return false;
+	}
+
+	public static void clearJumpPress() {
+		jumpPressPending = false;
 	}
 }

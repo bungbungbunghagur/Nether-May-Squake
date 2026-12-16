@@ -33,6 +33,10 @@ public final class StyleMeterCompat {
 	private static final double BOOST_COMBO = 0.5D;
 	/** Combo gained by knocking a shield guard open with the knuckleblaster. */
 	private static final double GUARD_BREAK_COMBO = 0.6D;
+	/** Combo gained by hitting a mob with a parried anvil. */
+	private static final double ANVILED_COMBO = 0.8D;
+	/** Combo gained by punching a tall or health-bar mob without parrying it. */
+	private static final double DISRESPECT_COMBO = 0.3D;
 	/** Decay-timer time a parry buys, added on top of the current timer like the other bonuses. */
 	private static final double PARRY_STACKING_TICKS = 60.0D;
 	private static final double MAX_STACKING_TICKS = 259.0D;
@@ -40,6 +44,8 @@ public final class StyleMeterCompat {
 	private static final String PARRY = "PARRY";
 	private static final String PROJECTILE_BOOST = "PROJECTILE BOOST";
 	private static final String GUARD_BREAK = "GUARD BREAK";
+	private static final String ANVILED = "ANVILED";
+	private static final String DISRESPECT = "DISRESPECT";
 
 	private static boolean unavailable;
 	private static Object variablesSupplier;
@@ -62,6 +68,16 @@ public final class StyleMeterCompat {
 	/** Awards a "+ GUARD BREAK" style bonus for knocking a shield open. */
 	public static void onGuardBreak(ServerPlayer player) {
 		award(player, GUARD_BREAK, GUARD_BREAK_COMBO);
+	}
+
+	/** Awards a "+ ANVILED" style bonus for hitting a mob with an anvil, whether or not it kills. */
+	public static void onAnviled(ServerPlayer player) {
+		award(player, ANVILED, ANVILED_COMBO);
+	}
+
+	/** Awards a "+ DISRESPECT" style bonus for punching a tall or health-bar mob without parrying it. */
+	public static void onDisrespect(ServerPlayer player) {
+		award(player, DISRESPECT, DISRESPECT_COMBO);
 	}
 
 	private static void award(ServerPlayer player, String label, double combo) {
