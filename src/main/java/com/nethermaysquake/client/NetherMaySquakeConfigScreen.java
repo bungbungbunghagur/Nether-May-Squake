@@ -1,5 +1,6 @@
 package com.nethermaysquake.client;
 
+import com.nethermaysquake.compat.BelowlandCompat;
 import com.nethermaysquake.config.MovementConfig;
 import com.nethermaysquake.config.NetherMaySquakeConfig;
 
@@ -91,6 +92,18 @@ public final class NetherMaySquakeConfigScreen {
 				.setSaveConsumer(NetherMaySquakeConfig::setWhiplashPlaceLights)
 				.build());
 
+		// ---- Belowland (only shown when the Belowland mod is in the instance)
+		if (BelowlandCompat.isBelowlandLoaded()) {
+			ConfigCategory belowland = category(builder, "belowland");
+			belowland.addEntry(eb.startBooleanToggle(
+						Component.translatable("config.nethermaysquake.belowland.primeBosses"),
+						NetherMaySquakeConfig.primeBosses())
+					.setDefaultValue(false)
+					.setTooltip(Component.translatable("config.nethermaysquake.belowland.primeBosses.tooltip"))
+					.setSaveConsumer(NetherMaySquakeConfig::setPrimeBosses)
+					.build());
+		}
+
 		// ---- Movement
 		ConfigCategory movement = category(builder, "movement");
 
@@ -115,7 +128,7 @@ public final class NetherMaySquakeConfigScreen {
 				.setSaveConsumer(v -> cfg.speedCapEnabled = v)
 				.build());
 		movement.addEntry(eb.startDoubleField(Component.translatable("ultramovement.config.movement.cap.speed"), cfg.speedCap)
-				.setDefaultValue(30.0)
+				.setDefaultValue(72.0)
 				.setTooltip(Component.translatable("ultramovement.config.movement.cap.speed.tooltip"))
 				.setSaveConsumer(v -> cfg.speedCap = v)
 				.build());
@@ -182,7 +195,7 @@ public final class NetherMaySquakeConfigScreen {
 				.setSaveConsumer(v -> cfg.slideEnabled = v)
 				.build());
 		slide.addEntry(eb.startDoubleField(Component.translatable("ultramovement.config.slide.speed"), cfg.slideSpeed)
-				.setDefaultValue(0.9)
+				.setDefaultValue(1.2)
 				.setTooltip(Component.translatable("ultramovement.config.slide.speed.tooltip"))
 				.setSaveConsumer(v -> cfg.slideSpeed = v)
 				.build());
@@ -265,11 +278,6 @@ public final class NetherMaySquakeConfigScreen {
 				.setTooltip(Component.translatable("ultramovement.config.slam.wall.tooltip"))
 				.setSaveConsumer(v -> cfg.slamWallJumpMultiplier = v)
 				.build());
-		slam.addEntry(eb.startDoubleField(Component.translatable("ultramovement.config.slam.damage"), cfg.slamDamage)
-				.setDefaultValue(6.0)
-				.setTooltip(Component.translatable("ultramovement.config.slam.damage.tooltip"))
-				.setSaveConsumer(v -> cfg.slamDamage = v)
-				.build());
 		slam.addEntry(eb.startDoubleField(Component.translatable("ultramovement.config.slam.radius"), cfg.slamImpactRadius)
 				.setDefaultValue(2.5)
 				.setTooltip(Component.translatable("ultramovement.config.slam.radius.tooltip"))
@@ -301,15 +309,6 @@ public final class NetherMaySquakeConfigScreen {
 		survival.addEntry(eb.startDoubleField(Component.translatable("ultramovement.config.survival.blood.radius"), cfg.bloodHealRadius)
 				.setDefaultValue(2.0)
 				.setSaveConsumer(v -> cfg.bloodHealRadius = v)
-				.build());
-		survival.addEntry(eb.startDoubleField(Component.translatable("ultramovement.config.survival.blood.multiplier"), cfg.bloodHealMultiplier)
-				.setDefaultValue(0.35)
-				.setTooltip(Component.translatable("ultramovement.config.survival.blood.multiplier.tooltip"))
-				.setSaveConsumer(v -> cfg.bloodHealMultiplier = v)
-				.build());
-		survival.addEntry(eb.startDoubleField(Component.translatable("ultramovement.config.survival.blood.max"), cfg.bloodHealMax)
-				.setDefaultValue(4.0)
-				.setSaveConsumer(v -> cfg.bloodHealMax = v)
 				.build());
 
 		// ---- Water
@@ -367,6 +366,11 @@ public final class NetherMaySquakeConfigScreen {
 				.setTooltip(Component.translatable("config.nethermaysquake.hud.ultrakill.tooltip"))
 				.setSaveConsumer(v -> cfg.ultrakillHud = v)
 				.build());
+		hud.addEntry(eb.startBooleanToggle(Component.translatable("config.nethermaysquake.hud.hotbar"), cfg.showVanillaHotbar)
+				.setDefaultValue(false)
+				.setTooltip(Component.translatable("config.nethermaysquake.hud.hotbar.tooltip"))
+				.setSaveConsumer(v -> cfg.showVanillaHotbar = v)
+				.build());
 		hud.addEntry(eb.startBooleanToggle(Component.translatable("config.nethermaysquake.hud.crosshairDash"), cfg.showCrosshairDashBars)
 				.setDefaultValue(true)
 				.setTooltip(Component.translatable("config.nethermaysquake.hud.crosshairDash.tooltip"))
@@ -377,10 +381,25 @@ public final class NetherMaySquakeConfigScreen {
 				.setTooltip(Component.translatable("config.nethermaysquake.hud.centerHand.tooltip"))
 				.setSaveConsumer(v -> cfg.centerMainHand = v)
 				.build());
+		hud.addEntry(eb.startBooleanToggle(Component.translatable("config.nethermaysquake.hud.onTop"), cfg.hudAlwaysOnTop)
+				.setDefaultValue(false)
+				.setTooltip(Component.translatable("config.nethermaysquake.hud.onTop.tooltip"))
+				.setSaveConsumer(v -> cfg.hudAlwaysOnTop = v)
+				.build());
 		hud.addEntry(eb.startBooleanToggle(Component.translatable("config.nethermaysquake.hud.speedometer"), cfg.speedometer)
 				.setDefaultValue(false)
 				.setTooltip(Component.translatable("config.nethermaysquake.hud.speedometer.tooltip"))
 				.setSaveConsumer(v -> cfg.speedometer = v)
+				.build());
+		hud.addEntry(eb.startStrField(Component.translatable("config.nethermaysquake.hud.healthColor"), cfg.healthColorHex)
+				.setDefaultValue("#FF1010")
+				.setTooltip(Component.translatable("config.nethermaysquake.hud.healthColor.tooltip"))
+				.setSaveConsumer(v -> cfg.healthColorHex = v)
+				.build());
+		hud.addEntry(eb.startStrField(Component.translatable("config.nethermaysquake.hud.dashColor"), cfg.dashColorHex)
+				.setDefaultValue("#3C9BFF")
+				.setTooltip(Component.translatable("config.nethermaysquake.hud.dashColor.tooltip"))
+				.setSaveConsumer(v -> cfg.dashColorHex = v)
 				.build());
 
 		// The arms entries write the spec as they are edited; this flushes the movement fields into

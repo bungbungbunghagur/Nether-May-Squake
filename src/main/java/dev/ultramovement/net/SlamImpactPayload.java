@@ -13,12 +13,15 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
  * Sent when a slam hits the ground, with the run-up it banked. Movement is client driven,
  * but damage is resolved on the server, so the impact has to be reported.
  */
-public record SlamImpactPayload(int chargeTicks) implements CustomPacketPayload {
+public record SlamImpactPayload(int chargeTicks, boolean power, float damageMultiplier)
+        implements CustomPacketPayload {
     public static final CustomPacketPayload.Type<SlamImpactPayload> TYPE =
             new CustomPacketPayload.Type<>(UltraMovement.id("slam_impact"));
 
     public static final StreamCodec<ByteBuf, SlamImpactPayload> STREAM_CODEC = StreamCodec.composite(
             ByteBufCodecs.VAR_INT, SlamImpactPayload::chargeTicks,
+            ByteBufCodecs.BOOL, SlamImpactPayload::power,
+            ByteBufCodecs.FLOAT, SlamImpactPayload::damageMultiplier,
             SlamImpactPayload::new
     );
 
@@ -29,7 +32,8 @@ public record SlamImpactPayload(int chargeTicks) implements CustomPacketPayload 
 
     public static void handle(SlamImpactPayload payload, IPayloadContext context) {
         if (context.player() instanceof ServerPlayer player) {
-            SurvivalHandler.slamImpact(player, payload.chargeTicks());
+            SurvivalHandler.slamImpact(player, payload.chargeTicks(), payload.power(),
+                    payload.damageMultiplier());
         }
     }
 }

@@ -1,0 +1,10 @@
+{
+  "options.difficulty.peaceful": "Peaceful",
+  "options.difficulty.easy": "Harmless",
+  "options.difficulty.normal": "Standard",
+  "options.difficulty.hard": "Violent",
+  "selectWorld.gameMode.hardcore": "Ultrakill Must Die",
+  "selectWorld.gameMode.hardcore.info": "No permadeath. Mobs are twice as hard as Violent: faster, stronger and less predictable.",
+  "gameMode.hardcore": "Ultrakill Must Die",
+  "gameMode.hardcore.short": "UMD"
+}

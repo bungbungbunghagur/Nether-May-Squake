@@ -8,11 +8,15 @@
     "FoodDataMixin",
     "LivingEntityMixin",
     "LivingEntityWaterGravityMixin",
+    "PlayerCrouchPoseMixin",
     "PlayerEdgeGuardMixin",
     "PlayerHurtSoundMixin",
-    "PlayerWaterMixin"
+    "PlayerWaterMixin",
+    "ServerGamePacketListenerImplMixin",
+    "SlidingPushMixin"
   ],
   "client": [
+    "DeathScreenMixin",
     "EntityMixin",
     "GuiMixin",
     "PlayerTravelMixin"

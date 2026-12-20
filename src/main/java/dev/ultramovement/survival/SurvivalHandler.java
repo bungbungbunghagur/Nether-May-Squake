@@ -1,32 +1,32 @@
 package dev.ultramovement.survival;
 
 import com.nethermaysquake.NetherMaySquake;
+import com.offhandparry.parry.ModDamage;
 import dev.ultramovement.UltraDamageTypes;
-import dev.ultramovement.ModSounds;
 import dev.ultramovement.UltraMovement;
 import dev.ultramovement.compat.StyleMeterCompat;
 import com.nethermaysquake.config.MovementConfig;
 import dev.ultramovement.movement.PlayerSpeed;
 import dev.ultramovement.movement.SlidePose;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.food.FoodData;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -38,6 +38,18 @@ import java.util.concurrent.ConcurrentHashMap;
 @EventBusSubscriber(modid = NetherMaySquake.MOD_ID)
 public final class SurvivalHandler {
     private static final Map<UUID, Long> DASH_INVULNERABLE_UNTIL = new ConcurrentHashMap<>();
+    /** Upward velocity at the start of a Power Slam shockwave; it grows with the fall time. */
+    private static final double SHOCKWAVE_BASE_LAUNCH = 0.35D;
+    /** Extra upward launch speed for every tick spent falling in the slam state. */
+    private static final double SHOCKWAVE_LAUNCH_PER_TICK = 0.015D;
+    /** Extra reach beyond the slam damage box that gets the launch shockwave. */
+    private static final double SHOCKWAVE_EXTRA_RADIUS = 4.0D;
+    /** Base direct hit damage from landing on top of an enemy during a slam (2 HP). */
+    private static final float DIRECT_HIT_DAMAGE = 2.0F;
+    /** Damage multiplier added for every tick spent in the slam state (5% per tick). */
+    private static final float SLAM_DAMAGE_PER_TICK = 0.05F;
+    /** Upper bound on a client-reported slam damage multiplier. */
+    private static final float MAX_SLAM_DAMAGE_MULTIPLIER = 64.0F;
 
     private SurvivalHandler() {
     }
@@ -71,46 +83,89 @@ public final class SurvivalHandler {
     }
 
     /**
-     * A slam that hit the ground hits everything around it. Damage is flat within the
-     * radius and grows with how long the slam was falling, so a slam from high up hits
-     * harder than one started just above the floor.
+     * Resolves a slam landing. Landing directly on top of an enemy deals base damage scaled by the
+     * slam's damage multiplier (5% per tick in the slam state, with the same cap, wall-jump storage
+     * and chain carry as the slam jump height). A fatal slam hit heals 120 HP, a non-fatal hit 10 HP.
+     * A Power Slam (power true), charged by holding the key through the 0.1s touch-down window, adds
+     * a harmless shockwave: all light and medium enemies in the radius are launched straight upward,
+     * with the height scaling by how long the slam fell.
      */
-    public static void slamImpact(ServerPlayer player, int chargeTicks) {
+    public static void slamImpact(ServerPlayer player, int chargeTicks, boolean power, float damageMultiplier) {
         MovementConfig config = MovementConfig.get();
-        if (!config.slamEnabled || config.slamDamage <= 0.0) {
+        if (!config.slamEnabled) {
             return;
         }
         // A mace hit clears the slam state and is the hit; do not add a slam impact on top.
         if (dev.ultramovement.combat.MaceSpeedDamage.wasMaceHitRecently(player, 3)) {
             return;
         }
-        double radius = config.slamImpactRadius;
-        float damage = (float) Math.min(config.slamDamageMax,
-                config.slamDamage + Math.max(0, chargeTicks) * config.slamDamagePerTick);
-        if (damage <= 0.0f) {
-            return;
+        int charge = Math.max(0, chargeTicks);
+        if (damageMultiplier <= 0.0F) {
+            // Fallback for a client that did not send the multiplier: same time scaling, no carry.
+            damageMultiplier = (float) Math.min(config.slamJumpMaxMultiplier,
+                    config.slamJumpBaseMultiplier * (1.0D + charge * SLAM_DAMAGE_PER_TICK));
         }
-        var hits = player.level().getEntitiesOfClass(
-                LivingEntity.class,
-                player.getBoundingBox().inflate(radius, config.slamImpactHeight, radius),
-                entity -> entity != player && entity.isAlive() && !(entity instanceof Player));
-        // Its own damage type, so a slam kill can be recognised as one by other mods.
+        float multiplier = Math.max(1.0F, Math.min(MAX_SLAM_DAMAGE_MULTIPLIER, damageMultiplier));
+        float damage = DIRECT_HIT_DAMAGE * multiplier;
+        // Its own damage type, so a slam kill can be recognised as one by other mods, and horror
+        // mobs that resist vanilla player damage cannot shrug it off.
         DamageSource slam = player.damageSources().source(UltraDamageTypes.SLAM, player);
-        // The same type with nobody behind it. Mobs from other mods often refuse anything that
-        // looks like a player attack; this second attempt gives them nothing to recognise.
-        DamageSource slamBypass = player.damageSources().source(UltraDamageTypes.SLAM);
         boolean killed = false;
-        for (LivingEntity target : hits) {
-            // Walls block the shockwave: only hit what the slam can actually reach.
-            if (!player.hasLineOfSight(target)) {
+
+        // Direct hit: anything directly under the player's feet takes the slam's scaled damage.
+        AABB feetBox = player.getBoundingBox().inflate(0.35D, 0.5D, 0.35D);
+        for (LivingEntity target : player.level().getEntitiesOfClass(LivingEntity.class, feetBox,
+                entity -> entity != player && entity.isAlive() && !(entity instanceof Player))) {
+            if (target.getBoundingBox().maxY > player.getY() + 0.75D) {
                 continue;
             }
-            boolean landed = target.hurt(slam, damage);
-            if (!landed && target.isAlive()) {
-                landed = target.hurt(slamBypass, damage);
+            boolean landed = ModDamage.dealUltraDamage(target, slam, damage);
+            if (landed) {
+                if (target.isDeadOrDying()) {
+                    killed = true;
+                    BloodHeal.healTarget(player, target, BloodHeal.FATAL);
+                } else {
+                    BloodHeal.healTarget(player, target, BloodHeal.SLAM_HIT);
+                }
+                target.setDeltaMovement(target.getDeltaMovement().x, -0.1D,
+                        target.getDeltaMovement().z);
+                target.hasImpulse = true;
+                target.hurtMarked = true;
             }
-            if (landed && target.isDeadOrDying()) {
-                killed = true;
+        }
+
+        if (power) {
+            double radius = config.slamImpactRadius;
+            double shockRadius = radius + SHOCKWAVE_EXTRA_RADIUS;
+            AABB shockBox = player.getBoundingBox().inflate(shockRadius,
+                    config.slamImpactHeight + 2.5D, shockRadius);
+            // Launch speed scales with the time spent falling in the slam state.
+            double launch = SHOCKWAVE_BASE_LAUNCH + charge * SHOCKWAVE_LAUNCH_PER_TICK;
+
+            for (LivingEntity target : player.level().getEntitiesOfClass(LivingEntity.class, shockBox,
+                    entity -> entity != player && entity.isAlive() && !(entity instanceof Player))) {
+                // Walls block the shockwave: only hit what the slam can actually reach.
+                if (!player.hasLineOfSight(target)) {
+                    continue;
+                }
+                boolean lightOrMedium = target.getBbHeight() <= 2.0F;
+                if (lightOrMedium) {
+                    Vec3 away = new Vec3(target.getX() - player.getX(), 0.0D,
+                            target.getZ() - player.getZ());
+                    double sidePush = 0.0D;
+                    if (away.lengthSqr() > 1.0E-4D) {
+                        away = away.normalize();
+                        sidePush = 0.12D;
+                    }
+                    target.setDeltaMovement(away.x * sidePush, launch, away.z * sidePush);
+                    target.hasImpulse = true;
+                    target.hurtMarked = true;
+                    target.fallDistance = 0.0F;
+                    if (player.level() instanceof ServerLevel level) {
+                        level.sendParticles(ParticleTypes.CLOUD, target.getX(), target.getY() + 0.1D,
+                                target.getZ(), 5, 0.2D, 0.05D, 0.2D, 0.02D);
+                    }
+                }
             }
         }
 
@@ -118,49 +173,6 @@ public final class SurvivalHandler {
         if (killed) {
             StyleMeterCompat.onSlammed(player);
         }
-    }
-
-    @SubscribeEvent
-    public static void onDamagePost(LivingDamageEvent.Post event) {
-        MovementConfig config = MovementConfig.get();
-        if (!config.bloodHealEnabled) {
-            return;
-        }
-        float damage = event.getNewDamage();
-        if (damage <= 0.0f) {
-            return;
-        }
-        if (!(event.getEntity() instanceof Mob mob)) {
-            return;
-        }
-        if (!(event.getSource().getEntity() instanceof ServerPlayer player)) {
-            return;
-        }
-        // The heal starts on the mob and reaches out in a circle of bloodHealRadius blocks around
-        // it: it is the mob's body that decides the range, not the player's arm.
-        if (gapBetween(mob.getBoundingBox(), player.getBoundingBox()) > config.bloodHealRadius) {
-            return;
-        }
-        // Already at full health: there is nothing to heal, so no heal sound either.
-        if (player.getHealth() >= player.getMaxHealth()) {
-            return;
-        }
-        float heal = (float) Math.min(config.bloodHealMax, damage * config.bloodHealMultiplier);
-        if (heal > 0.0f) {
-            player.heal(heal);
-            if (config.soundsEnabled) {
-                player.level().playSound(null, player.getX(), player.getY(), player.getZ(),
-                        ModSounds.HP_GET.get(), SoundSource.PLAYERS, 0.8f, 1.0f);
-            }
-        }
-    }
-
-    /** Straight-line gap between two hitboxes, in blocks: zero when they touch or overlap. */
-    private static double gapBetween(AABB a, AABB b) {
-        double dx = Math.max(0.0, Math.max(a.minX - b.maxX, b.minX - a.maxX));
-        double dy = Math.max(0.0, Math.max(a.minY - b.maxY, b.minY - a.maxY));
-        double dz = Math.max(0.0, Math.max(a.minZ - b.maxZ, b.minZ - a.maxZ));
-        return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
     @SubscribeEvent

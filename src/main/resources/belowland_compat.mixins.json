@@ -6,7 +6,19 @@
   "mixins": [
     "BelowlandStardialMixin",
     "BelowlandEthanMixin",
+    "BelowlandTomasMixin",
+    "BelowlandDesolationMixin",
+    "BelowlandBrainMixin",
+    "BelowlandPheelySpawnMixin",
+    "BelowlandPheelyBossMixin",
     "RangedAttributeAccessor"
+  ],
+  "client": [
+    "BelowlandEthanModelMixin",
+            "BelowlandEthanThemeMixin",
+        "BelowlandEthanRageLoopMixin",
+        "BelowlandPheelyThemeMixin",
+    "SoundInstanceVolumeAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -6,12 +6,25 @@ package com.offhandparry.arm;
  * it throws a spear on a winch and pulls, and never takes the other two's place.
  */
 public enum ArmType {
-	FEEDBACKER("feedbacker", 4.0F, 10, 0.4D),
-	// Five hearts of punch, and six tenths of a second to match ULTRAKILL's heavy fist: the blast
-	// lands during the cooldown.
-	KNUCKLEBLASTER("knuckleblaster", 10.0F, 12, 0.25D),
+	// The Feedbacker has no timer of its own: the shared punch exhaustion meter limits it.
+	FEEDBACKER("feedbacker", 8.0F, 0, 0.4D),
+	// Eight hearts of heavy punch. No cooldown of its own: its reload animation locks the arm,
+	// then the shared punch exhaustion meter decides when it can punch again.
+	KNUCKLEBLASTER("knuckleblaster", 16.0F, 0, 0.25D),
 	// Half a second, as in ULTRAKILL: the arm comes back almost at once.
 	WHIPLASH("whiplash", 0.2F, 10, 0.0D);
+
+	/**
+	 * Shared punch exhaustion meter: maximum points, the threshold needed to throw a punch, the
+	 * regeneration rate per tick (1.25 points a second) and what each arm spends.
+	 */
+	public static final double EXHAUSTION_MAX = 2.0D;
+	public static final double EXHAUSTION_THRESHOLD = 1.0D;
+	public static final double EXHAUSTION_REGEN_PER_TICK = 1.25D / 20.0D;
+	public static final double EXHAUSTION_FEEDBACKER_COST = 1.0D;
+	public static final double EXHAUSTION_KNUCKLE_COST = 1.5D;
+	/** Standard punch animation lock, in ticks (0.87s), for the heavy arm. */
+	public static final int KNUCKLE_TAP_LOCK_TICKS = 17;
 
 	/**
 	 * How long the bob takes to come back to the hand once the winch lets go (0.6s). The arm cannot

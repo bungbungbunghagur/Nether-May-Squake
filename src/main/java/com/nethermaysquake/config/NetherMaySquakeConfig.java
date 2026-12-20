@@ -35,6 +35,10 @@ public final class NetherMaySquakeConfig {
 	/** On by default: lighting the wall the hook bites into is the point of carrying a lantern. */
 	public static final ModConfigSpec.BooleanValue WHIPLASH_PLACE_LIGHTS;
 
+	// -------------------------------------------------------------- belowland
+	/** Off by default: keep Belowland's own Ethan and Pheely fights instead of the Prime bosses. */
+	public static final ModConfigSpec.BooleanValue BELOWLAND_PRIME_BOSSES;
+
 	// -------------------------------------------------------------- movement
 	public static final ModConfigSpec.DoubleValue WALK_SPEED_MULTIPLIER;
 	public static final ModConfigSpec.BooleanValue ALLOW_SPRINTING;
@@ -76,9 +80,6 @@ public final class NetherMaySquakeConfig {
 	public static final ModConfigSpec.DoubleValue SLAM_JUMP_MAX_MULTIPLIER;
 	public static final ModConfigSpec.DoubleValue SLAM_WALL_JUMP_MULTIPLIER;
 	public static final ModConfigSpec.IntValue SLAM_CHARGE_MAX_TICKS;
-	public static final ModConfigSpec.DoubleValue SLAM_DAMAGE;
-	public static final ModConfigSpec.DoubleValue SLAM_DAMAGE_PER_TICK;
-	public static final ModConfigSpec.DoubleValue SLAM_DAMAGE_MAX;
 	public static final ModConfigSpec.DoubleValue SLAM_IMPACT_RADIUS;
 	public static final ModConfigSpec.DoubleValue SLAM_IMPACT_HEIGHT;
 
@@ -88,8 +89,6 @@ public final class NetherMaySquakeConfig {
 	public static final ModConfigSpec.BooleanValue DISABLE_NATURAL_REGEN;
 	public static final ModConfigSpec.BooleanValue BLOOD_HEAL_ENABLED;
 	public static final ModConfigSpec.DoubleValue BLOOD_HEAL_RADIUS;
-	public static final ModConfigSpec.DoubleValue BLOOD_HEAL_MULTIPLIER;
-	public static final ModConfigSpec.DoubleValue BLOOD_HEAL_MAX;
 
 	// ---------------------------------------------------------------- water
 	public static final ModConfigSpec.BooleanValue REMOVE_WATER_PHYSICS;
@@ -105,9 +104,16 @@ public final class NetherMaySquakeConfig {
 	// ------------------------------------------------------------------- hud
 	public static final ModConfigSpec.BooleanValue HIDE_HUNGER_BAR;
 	public static final ModConfigSpec.BooleanValue ULTRAKILL_HUD;
+	public static final ModConfigSpec.BooleanValue SHOW_VANILLA_HOTBAR;
 	public static final ModConfigSpec.BooleanValue SHOW_CROSSHAIR_DASH_BARS;
 	public static final ModConfigSpec.BooleanValue CENTER_MAIN_HAND;
+	/** On draws the ULTRAKILL HUD in front of the first-person hands and items. Off keeps the hands in front. */
+	public static final ModConfigSpec.BooleanValue HUD_ALWAYS_ON_TOP;
 	public static final ModConfigSpec.BooleanValue SPEEDOMETER;
+	/** Hex code of the ULTRAKILL HUD health bar fill. */
+	public static final ModConfigSpec.ConfigValue<String> HEALTH_COLOR;
+	/** Hex code of the ULTRAKILL HUD dash bar fill. */
+	public static final ModConfigSpec.ConfigValue<String> DASH_COLOR;
 
 	public static final ModConfigSpec SPEC;
 
@@ -157,6 +163,20 @@ public final class NetherMaySquakeConfig {
 
 		BUILDER.pop();
 
+		// ---------------------------------------------------------- belowland
+		BUILDER.push("belowland");
+
+		BELOWLAND_PRIME_BOSSES = BUILDER
+				.comment("Turn Belowland's Ethan and Pheely fights into the ULTRAKILL Prime boss fights.",
+						"On: phase 2 Ethan becomes Ethan Prime, Pheely is summoned as Pheely Prime through",
+						"the iron-bar prison, the /BelowPrimes reset command works, and Tomas keeps his",
+						"one-hit kill.",
+						"Off by default: Belowland fights run as normal, with Ethan and Pheely both at 550 HP",
+						"and 1.5x damage, and Tomas keeps his normal stats. Only shown when Belowland is installed.")
+				.define("primeBosses", false);
+
+		BUILDER.pop();
+
 		// ---------------------------------------------------------- movement
 		BUILDER.push("movement");
 
@@ -187,8 +207,8 @@ public final class NetherMaySquakeConfig {
 
 		SPEED_CAP = BUILDER
 				.comment("The speed cap in blocks a second, used only while the cap is on:",
-						"20 is about a dash, 40 is a slide.")
-				.defineInRange("speedCap", 30.0D, 1.0D, 200.0D);
+						"72 is the slide speed limit.")
+				.defineInRange("speedCap", 72.0D, 1.0D, 200.0D);
 
 		BUILDER.pop();
 
@@ -238,8 +258,8 @@ public final class NetherMaySquakeConfig {
 				.define("enabled", true);
 
 		SLIDE_SPEED = BUILDER
-				.comment("Minimum blocks per tick while sliding. 0.9 is 18 blocks a second.")
-				.defineInRange("speed", 0.9D, 0.05D, 3.0D);
+				.comment("Instant blocks per tick when a slide starts. 1.2 is 24 blocks a second.")
+				.defineInRange("speed", 1.2D, 0.05D, 3.0D);
 
 		SLIDE_JUMP_BOOST = BUILDER
 				.comment("Multiplies slide speed when you jump out of a slide.")
@@ -296,19 +316,19 @@ public final class NetherMaySquakeConfig {
 				.defineInRange("jumpHeight", 2.0D, 0.5D, 30.0D);
 
 		SLAM_JUMP_BASE_MULTIPLIER = BUILDER
-				.comment("The slam jump's starting multiplier, 6 by default, so even the shortest slam",
-						"jumps six times the base height. Every wall jump taken during the slam",
+				.comment("The slam jump's starting multiplier, 2 by default, so the shortest slam",
+						"jumps twice the base height. Every wall jump taken during the slam",
 						"multiplies it again.")
-				.defineInRange("jumpBaseMultiplier", 6.0D, 1.0D, 20.0D);
+				.defineInRange("jumpBaseMultiplier", 2.0D, 1.0D, 20.0D);
 
 		SLAM_JUMP_PER_TICK = BUILDER
-				.comment("Added to the multiplier for every tick spent in the slam,",
-						"so the longer the slam the higher the jump.")
-				.defineInRange("jumpPerTick", 0.03D, 0.0D, 0.5D);
+				.comment("Percentage of the base multiplier added for every tick spent in the slam state,",
+						"including wall-jump slam storage, so the longer the fall the higher the jump.")
+				.defineInRange("jumpPerTick", 0.25D, 0.0D, 0.5D);
 
 		SLAM_JUMP_MAX_MULTIPLIER = BUILDER
 				.comment("Upper limit for the time-spent-slamming multiplier, before wall jump storage stacks on top.")
-				.defineInRange("jumpMaxMultiplier", 12.0D, 1.0D, 40.0D);
+				.defineInRange("jumpMaxMultiplier", 8.0D, 1.0D, 40.0D);
 
 		SLAM_WALL_JUMP_MULTIPLIER = BUILDER
 				.comment("Every wall jump taken while slamming stacks another multiplier on the slam storage",
@@ -319,24 +339,12 @@ public final class NetherMaySquakeConfig {
 				.comment("The slam stops charging after this many ticks (200 = 10 seconds).")
 				.defineInRange("chargeMaxTicks", 200, 0, 1000);
 
-		SLAM_DAMAGE = BUILDER
-				.comment("Damage dealt to mobs around the impact. Growing charge makes it hit harder.")
-				.defineInRange("damage", 6.0D, 0.0D, 100.0D);
-
-		SLAM_DAMAGE_PER_TICK = BUILDER
-				.comment("Extra damage for every tick spent in the slam.")
-				.defineInRange("damagePerTick", 0.05D, 0.0D, 1.0D);
-
-		SLAM_DAMAGE_MAX = BUILDER
-				.comment("Upper limit for the damage a slam can deal.")
-				.defineInRange("damageMax", 14.0D, 0.0D, 200.0D);
-
 		SLAM_IMPACT_RADIUS = BUILDER
-				.comment("How far from the impact the slam hits mobs.")
+				.comment("How far from the impact the harmless Power Slam shockwave launches enemies.")
 				.defineInRange("impactRadius", 2.5D, 0.0D, 10.0D);
 
 		SLAM_IMPACT_HEIGHT = BUILDER
-				.comment("How tall the box around the impact is, above the landing block.")
+				.comment("How tall the shockwave box is, above the landing block.")
 				.defineInRange("impactHeight", 1.5D, 0.0D, 10.0D);
 
 		BUILDER.pop();
@@ -364,14 +372,6 @@ public final class NetherMaySquakeConfig {
 				.comment("How close a mob has to be for the hit to heal you, measured between hitboxes.",
 						"Hits within your normal melee reach always count, whatever this is set to.")
 				.defineInRange("bloodHealRadius", 2.0D, 0.0D, 16.0D);
-
-		BLOOD_HEAL_MULTIPLIER = BUILDER
-				.comment("Fraction of the damage dealt that is healed.")
-				.defineInRange("bloodHealMultiplier", 0.35D, 0.0D, 5.0D);
-
-		BLOOD_HEAL_MAX = BUILDER
-				.comment("Most health one blood heal can give.")
-				.defineInRange("bloodHealMax", 4.0D, 0.0D, 40.0D);
 
 		BUILDER.pop();
 
@@ -428,6 +428,11 @@ public final class NetherMaySquakeConfig {
 						"and hide the vanilla hearts. On by default.")
 				.define("ultrakillHud", true);
 
+		SHOW_VANILLA_HOTBAR = BUILDER
+				.comment("Draw the default Minecraft hotbar at the bottom of the screen while the ULTRAKILL HUD",
+						"is on. Off by default: the ULTRAKILL HUD shows the hotbar items in its own item section.")
+				.define("showVanillaHotbar", false);
+
 		SHOW_CROSSHAIR_DASH_BARS = BUILDER
 				.comment("Show the small dash charge bars above the crosshair. They fade away one second",
 						"after they fully refill. On by default.")
@@ -438,10 +443,23 @@ public final class NetherMaySquakeConfig {
 						"Off by default.")
 				.define("centerMainHand", false);
 
+		HUD_ALWAYS_ON_TOP = BUILDER
+				.comment("Draw the ULTRAKILL HUD always on top of the first-person hands and items.",
+						"Off by default: the hands stay in front of it, like in ULTRAKILL.")
+				.define("hudAlwaysOnTop", false);
+
 		SPEEDOMETER = BUILDER
 				.comment("Show a speedometer above the health HUD, in blocks per second.",
 						"Off by default.")
 				.define("speedometer", false);
+
+		HEALTH_COLOR = BUILDER
+				.comment("Hex color of the ULTRAKILL HUD health bar fill, such as #FF1010 for red.")
+				.define("healthColor", "#FF1010");
+
+		DASH_COLOR = BUILDER
+				.comment("Hex color of the ULTRAKILL HUD dash bars, such as #3C9BFF for blue.")
+				.define("dashColor", "#3C9BFF");
 
 		BUILDER.pop();
 
@@ -479,6 +497,10 @@ public final class NetherMaySquakeConfig {
 		return WHIPLASH_PLACE_LIGHTS.get();
 	}
 
+	public static boolean primeBosses() {
+		return BELOWLAND_PRIME_BOSSES.get();
+	}
+
 	/** Set from the settings screen, which writes every value before asking to save. */
 	public static void setParryExplosions(boolean value) {
 		set(PARRY_EXPLOSIONS, value);
@@ -510,6 +532,10 @@ public final class NetherMaySquakeConfig {
 
 	public static void setWhiplashPlaceLights(boolean value) {
 		set(WHIPLASH_PLACE_LIGHTS, value);
+	}
+
+	public static void setPrimeBosses(boolean value) {
+		set(BELOWLAND_PRIME_BOSSES, value);
 	}
 
 	private static void set(ModConfigSpec.BooleanValue entry, boolean value) {

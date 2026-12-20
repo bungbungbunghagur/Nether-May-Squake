@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -16,12 +17,20 @@ import com.offhandparry.compat.StyleMeterCompat;
 import com.nethermaysquake.compat.BelowlandCompat;
 import com.nethermaysquake.config.NetherMaySquakeConfig;
 import dev.ultramovement.ModSounds;
+import dev.ultramovement.survival.BloodHeal;
 import com.offhandparry.net.ArmSelectPayload;
 import com.offhandparry.net.KnuckleBlastPayload;
 import com.offhandparry.net.ParryHitPayload;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.EntityTypeTags;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -35,8 +44,12 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
+import net.minecraft.world.entity.boss.wither.WitherBoss;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.entity.item.PrimedTnt;
+import net.minecraft.world.entity.monster.ElderGuardian;
+import net.minecraft.world.entity.monster.warden.Warden;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
@@ -95,14 +108,20 @@ public final class ParryManager {
 	private static final int BOOST_MEMORY_TICKS = 400;
 	/** The shockwave only goes off if the punch button is still held this long after the punch (0.7s). */
 	private static final int KNUCKLE_HOLD_TICKS = 14;
-	/** The reload starts 0.5s after the shockwave. */
+	/** The reload starts 0.5s after the shockwave, matching the client reload clip. */
 	private static final int RELOAD_DELAY_TICKS = 10;
+	/** How long the reload clip plays, in ticks (0.42s), matching the client animation. */
+	private static final int RELOAD_ANIM_TICKS = 9;
 	private static final int RELOAD_CUE_DELAY_TICKS = KNUCKLE_HOLD_TICKS + RELOAD_DELAY_TICKS;
 	private static final double SHOCKWAVE_RADIUS = 3.0D;
-	/** Health points the shockwave takes off (1.5 HP). The player it belongs to is never hit. */
-	private static final float SHOCKWAVE_DAMAGE = 1.5F;
-	/** Only a nudge: the shockwave is meant to stagger, not launch. */
+	/** Health points the shockwave takes off (2 hearts). The player it belongs to is never hit. */
+	private static final float SHOCKWAVE_DAMAGE = 4.0F;
+	/** Only a nudge for heavy enemies; light and medium ones are launched upward. */
 	private static final double SHOCKWAVE_KNOCKBACK = 0.25D;
+	/** Upward speed the shockwave gives light and medium enemies. */
+	private static final double SHOCKWAVE_LAUNCH = 0.6D;
+	/** Horizontal speed a ground-based light or medium enemy is sent flying at by a heavy punch. */
+	private static final double KNUCKLE_LAUNCH = 1.25D;
 
 	private static final Vector3f PARRY_GOLD = new Vector3f(1.0F, 0.86F, 0.18F);
 	private static final DustParticleOptions PARRY_SPARK = new DustParticleOptions(PARRY_GOLD, 1.2F);
@@ -144,6 +163,19 @@ public final class ParryManager {
 	private static int freezeTicks;
 	/** Per player, the tick until which all damage is ignored after a parry. */
 	private static final Map<UUID, Long> PARRY_GUARD = new HashMap<>();
+	/**
+	 * Shared punch exhaustion meter: 2 points maximum. A punch needs at least 1 point. The Feedbacker
+	 * spends 1 and the Knuckleblaster 1.5, so a heavy punch can push the meter below zero and lock
+	 * both arms until it climbs back to 1. It regenerates at 1.25 points a second.
+	 */
+	private static final Map<UUID, Double> EXHAUSTION = new HashMap<>();
+	/** Tick until which the Knuckleblaster's punch animation or shockwave reload keeps it locked. */
+	private static final Map<UUID, Long> KNUCKLE_LOCK_UNTIL = new HashMap<>();
+	/** A punch stored by swapping arms during its startup frames; the next swap back releases it. */
+	private static final Map<UUID, ArmType> STORED_PUNCH = new HashMap<>();
+	/** The tick and arm of each player's last punch, for punch storage. */
+	private static final Map<UUID, Long> LAST_PUNCH_TICK = new HashMap<>();
+	private static final Map<UUID, ArmType> LAST_PUNCH_ARM = new HashMap<>();
 
 	private ParryManager() {
 	}
@@ -154,24 +186,43 @@ public final class ParryManager {
 				uuid -> new long[ArmType.values().length]);
 		dropStaleWindow(state, cooldowns);
 
-		if (tick < cooldowns[arm.ordinal()]) {
-			return;
-		}
+		UUID id = player.getUUID();
+		boolean stored = STORED_PUNCH.get(id) == arm;
 
-		// The knuckleblaster stays out until its button is let go: holding it is one punch, never a
-		// stream of them.
-		if (arm.knuckleblaster() && !KNUCKLE_HELD.add(player.getUUID())) {
-			return;
+		if (stored) {
+			// Punch storage: a punch stored during its startup frames releases instantly, ignoring
+			// both the exhaustion meter and any animation lockout.
+			STORED_PUNCH.remove(id);
+			if (arm.knuckleblaster()) {
+				KNUCKLE_HELD.add(id);
+			}
+		} else {
+			// The shared exhaustion meter must be at or above the 1 point threshold to punch at all.
+			if (exhaustion(player) < ArmType.EXHAUSTION_THRESHOLD) {
+				return;
+			}
+
+			if (arm.knuckleblaster()) {
+				// The knuckleblaster stays out until its button is let go: holding it is one punch.
+				if (!KNUCKLE_HELD.add(id)) {
+					return;
+				}
+				if (tick < KNUCKLE_LOCK_UNTIL.getOrDefault(id, 0L)) {
+					KNUCKLE_HELD.remove(id);
+					return;
+				}
+			} else {
+				// Reload cancel: a Feedbacker punch skips the Knuckleblaster's reload animation.
+				KNUCKLE_LOCK_UNTIL.remove(id);
+			}
+
+			double cost = arm.knuckleblaster()
+					? ArmType.EXHAUSTION_KNUCKLE_COST : ArmType.EXHAUSTION_FEEDBACKER_COST;
+			EXHAUSTION.put(id, Math.max(-0.5D, exhaustion(player) - cost));
 		}
 
 		// A punch with either fist cuts a hooked whiplash loose.
 		cancelWhiplash(player);
-
-		// Each arm cools down on its own, which is what lets the other arm punch instead. The
-		// knuckleblaster waits for its button, so its clock is started in releaseKnuckle.
-		if (!arm.knuckleblaster()) {
-			cooldowns[arm.ordinal()] = tick + arm.cooldownTicks();
-		}
 
 		// The knuckleblaster only parries when the config asks it to. When it does not, its punch
 		// leaves whatever window the feedbacker opened alone instead of closing it.
@@ -195,10 +246,20 @@ public final class ParryManager {
 
 		// The same swing is a punch, and can send TNT and your own shots on their way.
 		boolean connected = punch(player, look, arm, state);
+		// A stored punch that was released for free cannot seed another stored punch.
+		if (!stored) {
+			LAST_PUNCH_TICK.put(id, tick);
+			LAST_PUNCH_ARM.put(id, arm);
+		}
+
+		// Ethan Prime's fake TNT serpent: parried it heals and bursts back at him.
+		if (!arm.knuckleblaster() && BelowlandCompat.tryParryEthanSerpent(player, look)) {
+			connected = true;
+		}
 
 		if (arm.knuckleblaster()) {
-			// Its own heavy swoosh. The blast waits on the button: keep it down and it goes off, tap
-			// and it never does. The reload clank lands with the blast.
+			// Its own heavy swoosh. The direct punch and the blast both shatter glass in front.
+			breakGlassInFront(level, player, look);
 			level.playSound(null, player.getX(), player.getY(), player.getZ(),
 					OffhandParry.KNUCKLE_PUNCH.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
 			if (!connected && blockInFront(player, look)) {
@@ -223,6 +284,148 @@ public final class ParryManager {
 			boostPrimedTnt(level, player, look);
 			boostLastShot(level, player, look);
 		}
+	}
+
+	/**
+	 * A deliberate arm swap. Swapping away during the startup frames of a punch stores it, and
+	 * swapping back to an arm with a stored punch releases it at once when a mob is in reach.
+	 */
+	public static void requestSwap(ServerPlayer player, ArmType arm) {
+		ArmType current = selected(player);
+		if (arm == current) {
+			return;
+		}
+		UUID id = player.getUUID();
+		Long lastAt = LAST_PUNCH_TICK.get(id);
+		ArmType lastArm = LAST_PUNCH_ARM.get(id);
+		if (lastAt != null && lastArm == current && tick - lastAt <= 3
+				&& !STORED_PUNCH.containsKey(id)) {
+			STORED_PUNCH.put(id, current);
+			// Cleared so the same punch cannot be stored twice in a row.
+			LAST_PUNCH_TICK.remove(id);
+			LAST_PUNCH_ARM.remove(id);
+		}
+		// Reload cancel: swapping arms skips the Knuckleblaster's reload animation.
+		KNUCKLE_LOCK_UNTIL.remove(id);
+		if (STORED_PUNCH.get(id) == arm) {
+			Vec3 look = player.getViewVector(1.0F).normalize();
+			if (findTarget(player, look) != null) {
+				requestParry(player, arm);
+				return;
+			}
+		}
+		select(player, arm);
+	}
+
+	/** Resets the punch meter and pending arm state when a player respawns. */
+	public static void resetOnRespawn(ServerPlayer player) {
+		UUID id = player.getUUID();
+		EXHAUSTION.remove(id);
+		KNUCKLE_LOCK_UNTIL.remove(id);
+		STORED_PUNCH.remove(id);
+		LAST_PUNCH_TICK.remove(id);
+		LAST_PUNCH_ARM.remove(id);
+		KNUCKLE_HELD.remove(id);
+		PENDING_BLASTS.removeIf(blast -> blast.player() == player);
+		CUES.removeIf(cue -> cue.player() == player);
+		LAST_SHOT.remove(id);
+	}
+
+	/** Current punch exhaustion meter, 2 at rest. */
+	private static double exhaustion(ServerPlayer player) {
+		return EXHAUSTION.computeIfAbsent(player.getUUID(), id -> ArmType.EXHAUSTION_MAX);
+	}
+
+	/** Regenerates every player's punch meter at 1.25 points a second, up to 2. */
+	private static void regenExhaustion() {
+		for (Map.Entry<UUID, Double> entry : EXHAUSTION.entrySet()) {
+			double value = entry.getValue() + ArmType.EXHAUSTION_REGEN_PER_TICK;
+			entry.setValue(Math.min(ArmType.EXHAUSTION_MAX, value));
+		}
+	}
+
+	/**
+	 * True for a boss (vanilla or modded), a Belowland entity, Ethan, Pheely, or The Broken Script's
+	 * Integrity, Circuit and Fractured. These are never killed in one hit by a melee parry.
+	 * Detection uses entity types, code structure and the boss bar, never max health or custom names.
+	 */
+	private static boolean isBossLike(LivingEntity entity) {
+		if (HealthBarCompat.hasBossBar(entity)) {
+			return true;
+		}
+		if (BelowlandCompat.isBelowlandEntity(entity) || BelowlandCompat.isPhaseTwoEthan(entity)
+				|| com.nethermaysquake.compat.SisyphusPrime.isPheely(entity)) {
+			return true;
+		}
+		ResourceLocation id = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
+		if (id != null) {
+			String path = id.getPath();
+			if ("thebrokenscript".equals(id.getNamespace())
+					&& (path.contains("integrity") || path.contains("circuit")
+							|| path.contains("fractured"))) {
+				return true;
+			}
+			// A whole word "boss" in the entity ID, such as "boss" or "foo_boss" (not "embossed").
+			if (path.equals("boss") || path.startsWith("boss_") || path.endsWith("_boss")
+					|| path.contains("_boss_")) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Puts a melee attacker down on the spot, bypassing damage reduction such as a mind's armour. */
+	private static void killWithParry(ServerPlayer player, LivingEntity attacker) {
+		resolvingMelee = true;
+		try {
+			DamageSource riposte = ModDamage.of(player, ModDamage.RIPOSTE);
+			float lethal = Math.max(1000.0F, attacker.getMaxHealth() * 4.0F);
+			ModDamage.dealUltraDamage(attacker, riposte, lethal);
+			if (attacker.isAlive()) {
+				attacker.setHealth(0.0F);
+				attacker.die(riposte);
+			}
+		} finally {
+			resolvingMelee = false;
+		}
+	}
+
+	/**
+	 * Mobs that always die to one parry: Belowland's Corrupted Minds except the 50 HP armoured one,
+	 * and The Broken Script's Sub Anomaly 1 and every Null type (including the Deceiver).
+	 */
+	private static boolean isOneHitParryMob(LivingEntity entity) {
+		if (BelowlandCompat.isOneHitParryCorruptedMind(entity)) {
+			return true;
+		}
+		ResourceLocation id = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
+		if (id != null && "thebrokenscript".equals(id.getNamespace())) {
+			String path = id.getPath();
+			return "sub_anomaly_1".equals(path) || "deceiver".equals(path)
+					|| path.startsWith("null");
+		}
+		return false;
+	}
+
+	/** True for basic melee mobs that a parry should kill outright, modded ones included. */
+	private static boolean isBasicMob(LivingEntity entity) {
+		if (isBossLike(entity)) {
+			return false;
+		}
+		EntityType<?> type = entity.getType();
+		if (type.is(EntityTypeTags.UNDEAD) || type.is(EntityTypeTags.ARTHROPOD)
+				|| type.is(EntityTypeTags.ZOMBIES) || type.is(EntityTypeTags.SKELETONS)) {
+			return true;
+		}
+		ResourceLocation id = BuiltInRegistries.ENTITY_TYPE.getKey(type);
+		if (id == null) {
+			return false;
+		}
+		String path = id.getPath();
+		return path.contains("zombie") || path.contains("spider") || path.contains("skeleton")
+				|| path.contains("creeper") || path.contains("husk") || path.contains("drowned")
+				|| path.contains("stray") || path.contains("bogged") || path.contains("silverfish")
+				|| path.contains("endermite") || path.contains("slime") || path.contains("phantom");
 	}
 
 	/** The arm a player has out, and telling everyone who can see them about it. */
@@ -285,7 +488,28 @@ public final class ParryManager {
 		KNUCKLE_HELD.remove(player.getUUID());
 		LAST_SHOT.remove(player.getUUID());
 		PARRY_GUARD.remove(player.getUUID());
+		EXHAUSTION.remove(player.getUUID());
+		KNUCKLE_LOCK_UNTIL.remove(player.getUUID());
+		STORED_PUNCH.remove(player.getUUID());
+		LAST_PUNCH_TICK.remove(player.getUUID());
+		LAST_PUNCH_ARM.remove(player.getUUID());
 		WhiplashManager.forgetPlayer(player);
+	}
+
+	/**
+	 * True when a point is in the horizontal half the player is facing. An attack from behind the
+	 * player cannot be parried.
+	 */
+	public static boolean isInFront(Player player, double x, double z) {
+		Vec3 look = player.getViewVector(1.0F);
+		double lookLength = Math.sqrt(look.x * look.x + look.z * look.z);
+		double dx = x - player.getX();
+		double dz = z - player.getZ();
+		double distance = Math.sqrt(dx * dx + dz * dz);
+		if (lookLength < 1.0E-4D || distance < 1.0E-4D) {
+			return true;
+		}
+		return (look.x * dx + look.z * dz) / (lookLength * distance) >= 0.0D;
 	}
 
 	/** True right after a successful parry: no damage applies until the hit-stop is over. */
@@ -345,6 +569,11 @@ public final class ParryManager {
 			return false;
 		}
 
+		// A shot arriving from behind the player cannot be parried.
+		if (!isInFront(player, projectile.getX(), projectile.getZ())) {
+			return false;
+		}
+
 		consume(state);
 		guardParry(player);
 		DEFLECTED.put(projectile.getId(), new Deflected(player, projectile, projectile.getOwner(),
@@ -370,6 +599,11 @@ public final class ParryManager {
 			return false;
 		}
 
+		// An attack from behind the player cannot be parried.
+		if (!isInFront(player, attacker.getX(), attacker.getZ())) {
+			return false;
+		}
+
 		// A hit that came through a fence, slab or wall is not something you can parry.
 		if (!player.hasLineOfSight(attacker)) {
 			return false;
@@ -385,7 +619,11 @@ public final class ParryManager {
 			attacker.knockback(0.55, -away.x, -away.z);
 		}
 
-		if (damage > 0.0F) {
+		if (damage > 0.0F && (isBasicMob(attacker) || isOneHitParryMob(attacker))) {
+			// A parried zombie, spider and their variants (modded ones included), a non-armoured
+			// Corrupted Mind, Sub Anomaly 1 or a Null mob dies in one hit.
+			killWithParry(player, attacker);
+		} else if (damage > 0.0F) {
 			resolvingMelee = true;
 
 			try {
@@ -394,13 +632,32 @@ public final class ParryManager {
 				float riposte = BelowlandCompat.isBelowlandEntity(attacker)
 						? BELOWLAND_PARRY_DAMAGE
 						: (float) (damage * NetherMaySquakeConfig.parryDamageMultiplier());
-				attacker.hurt(ModDamage.of(player, ModDamage.RIPOSTE), riposte);
+				ModDamage.dealUltraDamage(attacker, ModDamage.of(player, ModDamage.RIPOSTE), riposte);
 			} finally {
 				resolvingMelee = false;
 			}
 		}
 
+		BelowlandCompat.onEthanPrimeParried(attacker);
+		BelowlandCompat.onPheelyPrimeParried(attacker);
 		parryEffects(player, attacker.getX(), attacker.getEyeY() - 0.2, attacker.getZ(), false);
+		return true;
+	}
+
+	/**
+	 * A parry spent on one of Pheely Prime's charge or cast windows (the glint throw or the
+	 * explosion wind-up) heals and flashes like any other parry within reach.
+	 */
+	public static boolean pheelyParryReward(ServerPlayer player, double x, double y, double z) {
+		ParryState state = STATES.get(player.getUUID());
+		if (resolvingMelee || state == null || tick >= state.activeUntil) {
+			return false;
+		}
+		if (!isInFront(player, x, z)) {
+			return false;
+		}
+		consume(state);
+		parryEffects(player, x, y, z, false);
 		return true;
 	}
 
@@ -414,7 +671,8 @@ public final class ParryManager {
 	 */
 	public static boolean tryMaceParry(ServerPlayer player, LivingEntity target) {
 		if (player == null || target == null || target == player
-				|| !player.getMainHandItem().is(Items.MACE)) {
+				|| !player.getMainHandItem().is(Items.MACE)
+				|| !isInFront(player, target.getX(), target.getZ())) {
 			return false;
 		}
 
@@ -469,6 +727,12 @@ public final class ParryManager {
 			return false;
 		}
 
+		// A belowland hit that names its source entity cannot be parried from behind.
+		Entity origin = source.getDirectEntity() != null ? source.getDirectEntity() : source.getEntity();
+		if (origin != null && origin != player && !isInFront(player, origin.getX(), origin.getZ())) {
+			return false;
+		}
+
 		consume(state);
 		BelowlandCompat.grantParryGrace(player);
 
@@ -499,11 +763,15 @@ public final class ParryManager {
 				attacker.knockback(0.55, -away.x, -away.z);
 			}
 			if (amount > 0.0F) {
-				resolvingMelee = true;
-				try {
-					attacker.hurt(ModDamage.of(player, ModDamage.RIPOSTE), BELOWLAND_PARRY_DAMAGE);
-				} finally {
-					resolvingMelee = false;
+				if (isOneHitParryMob(attacker)) {
+					killWithParry(player, attacker);
+				} else {
+					resolvingMelee = true;
+					try {
+						ModDamage.dealUltraDamage(attacker, ModDamage.of(player, ModDamage.RIPOSTE), BELOWLAND_PARRY_DAMAGE);
+					} finally {
+						resolvingMelee = false;
+					}
 				}
 			}
 			parryEffects(player, attacker.getX(), attacker.getEyeY() - 0.2, attacker.getZ(), false);
@@ -514,11 +782,27 @@ public final class ParryManager {
 		return true;
 	}
 
+	/** Rewards a parried Ethan Prime serpent: heals, flashes and spends the window. */
+	public static void parrySerpentReward(ServerPlayer player, double x, double y, double z) {
+		if (!isInFront(player, x, z)) {
+			return;
+		}
+		ParryState state = STATES.get(player.getUUID());
+		if (state != null) {
+			consume(state);
+		}
+		parryEffects(player, x, y, z, true);
+	}
+
 	/** A stardial kill was parried: cancel the kill, flash the stardial and spend the parry. */
 	public static boolean parryBelowlandStardial(ServerPlayer player, Entity stardial) {
 		ParryState state = STATES.get(player.getUUID());
 
 		if (resolvingMelee || state == null || tick >= state.activeUntil) {
+			return false;
+		}
+
+		if (!isInFront(player, stardial.getX(), stardial.getZ())) {
 			return false;
 		}
 
@@ -545,7 +829,7 @@ public final class ParryManager {
 			return false;
 		}
 
-		if (!AnvilParry.isAnvil(anvil)) {
+		if (!AnvilParry.isAnvil(anvil) || !isInFront(player, anvil.getX(), anvil.getZ())) {
 			return false;
 		}
 
@@ -585,7 +869,8 @@ public final class ParryManager {
 
 			AABB area = player.getBoundingBox().inflate(1.0D, 2.0D, 1.0D);
 			List<FallingBlockEntity> anvils = player.level().getEntitiesOfClass(FallingBlockEntity.class,
-					area, AnvilParry::isAnvil);
+					area, anvil -> AnvilParry.isAnvil(anvil)
+							&& isInFront(player, anvil.getX(), anvil.getZ()));
 
 			if (anvils.isEmpty()) {
 				continue;
@@ -609,7 +894,7 @@ public final class ParryManager {
 	 *
 	 * @return true if the parry caught the blast
 	 */
-	public static boolean tryDeflectExplosion(ServerPlayer player) {
+	public static boolean tryDeflectExplosion(ServerPlayer player, DamageSource source) {
 		if (!NetherMaySquakeConfig.parryExplosions()) {
 			return false;
 		}
@@ -617,6 +902,11 @@ public final class ParryManager {
 		ParryState state = STATES.get(player.getUUID());
 
 		if (state == null || tick >= state.activeUntil) {
+			return false;
+		}
+
+		Vec3 at = source == null ? null : source.getSourcePosition();
+		if (at != null && !isInFront(player, at.x, at.z)) {
 			return false;
 		}
 
@@ -646,16 +936,46 @@ public final class ParryManager {
 		}
 
 		// A raised shield does not stop the knuckleblaster: it knocks the guard wide open.
-		if (arm.knuckleblaster() && target instanceof Player victim && victim.isBlocking()) {
-			victim.disableShield();
+		if (arm.knuckleblaster() && target.isBlocking()) {
+			if (target instanceof Player victim) {
+				victim.disableShield();
+			} else {
+				target.stopUsingItem();
+			}
 			StyleMeterCompat.onGuardBreak(player);
 		}
 
-		boolean connected = target.hurt(ModDamage.of(player, ModDamage.PUNCH), arm.punchDamage());
+		boolean connected = ModDamage.dealUltraDamage(target, ModDamage.of(player, ModDamage.PUNCH), arm.punchDamage());
 
 		if (connected) {
-			// knockback() subtracts its vector, so negate the aim direction to push the target away.
-			target.knockback(arm.knockback(), -direction.x, -direction.z);
+			// Blood healing: a fatal Knuckleblaster punch gives 120 HP; any other punch heals by
+			// the part it struck (torso 10, limb 20, critical or no weak point 30).
+			if (arm.knuckleblaster() && target.isDeadOrDying()) {
+				BloodHeal.healTarget(player, target, BloodHeal.FATAL);
+			} else {
+				BloodHeal.healTarget(player, target, BloodHeal.punchAmount(player, target));
+			}
+			if (arm.knuckleblaster()) {
+				if (!target.onGround()) {
+					// Corpse launching: an airborne target is driven down into the ground. The fall
+					// distance is enough to kill a basic mob but is capped so bosses survive it.
+					target.setDeltaMovement(target.getDeltaMovement().x * 0.2D, -1.6D,
+							target.getDeltaMovement().z * 0.2D);
+					float fall = Math.min(40.0F, Math.max(12.0F, target.getMaxHealth() * 1.2F));
+					target.fallDistance = Math.max(target.fallDistance, fall);
+				} else if (target.getBbHeight() <= 2.0F) {
+					// Ground-based medium and lighter enemies are sent flying away from the player.
+					target.setDeltaMovement(direction.x * KNUCKLE_LAUNCH, 0.35D,
+							direction.z * KNUCKLE_LAUNCH);
+				} else {
+					target.knockback(arm.knockback(), -direction.x, -direction.z);
+				}
+				target.hasImpulse = true;
+				target.hurtMarked = true;
+			} else {
+				// knockback() subtracts its vector, so negate the aim direction to push the target away.
+				target.knockback(arm.knockback(), -direction.x, -direction.z);
+			}
 
 			level.playSound(null, target.getX(), target.getEyeY(), target.getZ(),
 					(arm.knuckleblaster() ? OffhandParry.KNUCKLE_MOB_HIT : OffhandParry.PUNCH_MOB).get(),
@@ -690,6 +1010,44 @@ public final class ParryManager {
 	/** The knuckleblaster only parries when the config says so; the feedbacker always does. */
 	private static boolean canParryWith(ArmType arm) {
 		return !arm.knuckleblaster() || NetherMaySquakeConfig.knuckleblasterParry();
+	}
+
+	/** True for any glass block, including stained glass, panes and modded glass. */
+	private static boolean isGlass(BlockState state) {
+		if (state.is(BlockTags.IMPERMEABLE)) {
+			return true;
+		}
+		ResourceLocation id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
+		return id != null && id.getPath().contains("glass");
+	}
+
+	/** Shatters every glass block the Knuckleblaster punch's reach touches. */
+	private static void breakGlassInFront(ServerLevel level, ServerPlayer player, Vec3 look) {
+		Vec3 eye = player.getEyePosition();
+		Vec3 dir = look.normalize();
+		Set<BlockPos> seen = new HashSet<>();
+		for (double d = 0.4D; d <= PUNCH_REACH; d += 0.25D) {
+			BlockPos pos = BlockPos.containing(eye.x + dir.x * d, eye.y + dir.y * d, eye.z + dir.z * d);
+			if (seen.add(pos) && isGlass(level.getBlockState(pos)) && level.mayInteract(player, pos)) {
+				level.destroyBlock(pos, true, player);
+			}
+		}
+	}
+
+	/** Shatters every glass block inside a sphere around the Knuckleblaster shockwave. */
+	private static void breakGlassInRadius(ServerLevel level, ServerPlayer player, Vec3 centre,
+			double radius) {
+		int r = (int) Math.ceil(radius);
+		BlockPos c = BlockPos.containing(centre);
+		double limit = (radius + 0.5D) * (radius + 0.5D);
+		for (BlockPos pos : BlockPos.betweenClosed(c.offset(-r, -r, -r), c.offset(r, r, r))) {
+			if (Vec3.atCenterOf(pos).distanceToSqr(centre) > limit) {
+				continue;
+			}
+			if (isGlass(level.getBlockState(pos)) && level.mayInteract(player, pos)) {
+				level.destroyBlock(pos, true, player);
+			}
+		}
 	}
 
 	/** True when a punch that caught no mob still struck a block in front of the player. */
@@ -756,6 +1114,9 @@ public final class ParryManager {
 				: struck.getBoundingBox().getCenter();
 		AABB area = new AABB(centre, centre).inflate(SHOCKWAVE_RADIUS + 1.0D);
 
+		// Blood healing from the shockwave: 3 HP for every enemy hit at point-blank range,
+		// capped at 15 HP for one shockwave.
+		float shockwaveHeal = 0.0F;
 		for (LivingEntity entity : level.getEntitiesOfClass(LivingEntity.class, area,
 				entity -> entity != player && entity.isAlive() && !entity.isSpectator())) {
 			Vec3 to = entity.position().add(0.0D, entity.getBbHeight() * 0.5D, 0.0D).subtract(centre);
@@ -764,16 +1125,45 @@ public final class ParryManager {
 				continue;
 			}
 
-			entity.hurt(ModDamage.of(player, ModDamage.SHOCKWAVE), SHOCKWAVE_DAMAGE);
+			// The shockwave also shatters raised shields, like the direct punch.
+			if (entity.isBlocking()) {
+				if (entity instanceof Player victim) {
+					victim.disableShield();
+				} else {
+					entity.stopUsingItem();
+				}
+				StyleMeterCompat.onGuardBreak(player);
+			}
+
+			boolean hit = ModDamage.dealUltraDamage(entity, ModDamage.of(player, ModDamage.SHOCKWAVE), SHOCKWAVE_DAMAGE);
+			if (hit && BloodHeal.inRange(player, entity)) {
+				shockwaveHeal += BloodHeal.SHOCKWAVE_PER_HIT;
+			}
 
 			Vec3 away = new Vec3(entity.getX() - centre.x, 0.0D, entity.getZ() - centre.z);
+			boolean lightOrMedium = entity.getBbHeight() <= 2.0F;
 
 			if (away.lengthSqr() > 1.0E-4) {
 				away = away.normalize();
+			}
+
+			if (lightOrMedium) {
+				// The shockwave launches light and medium enemies straight upward, with a little
+				// of the blast's push to the side.
+				entity.setDeltaMovement(away.x * SHOCKWAVE_KNOCKBACK, SHOCKWAVE_LAUNCH,
+						away.z * SHOCKWAVE_KNOCKBACK);
+				entity.hasImpulse = true;
+				entity.hurtMarked = true;
+				entity.fallDistance = 0.0F;
+			} else if (away.lengthSqr() > 1.0E-4) {
 				entity.knockback(SHOCKWAVE_KNOCKBACK, -away.x, -away.z);
 			}
 		}
 
+		BloodHeal.heal(player, Math.min(BloodHeal.SHOCKWAVE_MAX, shockwaveHeal));
+
+		// Both the punch and the blast shatter glass in their reach.
+		breakGlassInRadius(level, player, centre, SHOCKWAVE_RADIUS);
 		level.sendParticles(ParticleTypes.EXPLOSION, centre.x, centre.y, centre.z,
 				1, 0.0D, 0.0D, 0.0D, 0.0D);
 		level.sendParticles(ParticleTypes.CLOUD, centre.x, centre.y, centre.z,
@@ -873,6 +1263,10 @@ public final class ParryManager {
 			}
 
 			PacketDistributor.sendToPlayer(blast.player(), new KnuckleBlastPayload());
+			// The arm is locked only while the reload animation plays. After that the shared
+			// exhaustion meter decides when it can punch again.
+			KNUCKLE_LOCK_UNTIL.put(blast.player().getUUID(),
+					tick + RELOAD_DELAY_TICKS + RELOAD_ANIM_TICKS);
 			detonate(blast.player());
 		}
 	}
@@ -883,18 +1277,15 @@ public final class ParryManager {
 	 * the reload clank with it.
 	 */
 	public static void releaseKnuckle(ServerPlayer player) {
-		KNUCKLE_HELD.remove(player.getUUID());
-
-		long[] cooldowns = COOLDOWNS.computeIfAbsent(player.getUUID(),
-				uuid -> new long[ArmType.values().length]);
-		cooldowns[ArmType.KNUCKLEBLASTER.ordinal()] = Math.max(
-				cooldowns[ArmType.KNUCKLEBLASTER.ordinal()],
-				tick + ArmType.KNUCKLEBLASTER.cooldownTicks());
+		UUID id = player.getUUID();
+		KNUCKLE_HELD.remove(id);
 
 		// Only a blast still waiting on the button is called off; one that already went off still
-		// has its reload clank coming.
+		// has its longer reload running. A tap leaves the arm in its 0.87s punch animation.
 		if (PENDING_BLASTS.removeIf(blast -> blast.player() == player)) {
 			CUES.removeIf(cue -> cue.player() == player);
+			long lock = KNUCKLE_LOCK_UNTIL.getOrDefault(id, 0L);
+			KNUCKLE_LOCK_UNTIL.put(id, Math.max(lock, tick + ArmType.KNUCKLE_TAP_LOCK_TICKS));
 		}
 	}
 
@@ -960,6 +1351,10 @@ public final class ParryManager {
 
 		for (PrimedTnt tnt : level.getEntitiesOfClass(PrimedTnt.class,
 				player.getBoundingBox().inflate(SWING_REACH + 1.0D))) {
+			// Ethan Prime's serpent TNT is handled as its own parry, not a TNT swat.
+			if (BelowlandCompat.isEthanSerpentTnt(tnt)) {
+				continue;
+			}
 			Vec3 to = tnt.getBoundingBox().getCenter().subtract(eye);
 			double distance = to.length();
 
@@ -1101,7 +1496,10 @@ public final class ParryManager {
 		}
 	}
 
-	/** Sends a parried projectile back at whoever fired it, now owned by the parrying player. */
+	/**
+	 * Sends a parried projectile flying where the player is facing (never homing at mobs), owned by
+	 * the parrying player, and marks it boosted so it bursts on impact like a boosted shot.
+	 */
 	private static void reflect(Deflected hit) {
 		Projectile projectile = hit.projectile;
 
@@ -1111,16 +1509,10 @@ public final class ParryManager {
 
 		ServerPlayer player = hit.player;
 		Vec3 muzzle = player.getEyePosition().add(0.0D, -0.15D, 0.0D);
-		Vec3 direction = null;
+		Vec3 direction = player.getViewVector(1.0F);
 
-		if (hit.shooter != null && !hit.shooter.isRemoved() && hit.shooter.isAlive()) {
-			direction = new Vec3(hit.shooter.getX() - muzzle.x,
-					hit.shooter.getEyeY() - 0.2D - muzzle.y,
-					hit.shooter.getZ() - muzzle.z);
-		}
-
-		if (direction == null || direction.lengthSqr() < 1.0E-6D) {
-			direction = player.getViewVector(1.0F);
+		if (direction.lengthSqr() < 1.0E-6D) {
+			return;
 		}
 
 		direction = direction.normalize();
@@ -1129,11 +1521,14 @@ public final class ParryManager {
 				Math.max(MIN_REFLECT_SPEED, projectile.getDeltaMovement().length() * 1.5D));
 
 		REFLECTED.put(projectile.getId(), tick);
+		// Explodes on impact just like a projectile boosted by a parry.
+		BOOSTED_PROJECTILES.put(projectile.getId(), projectile);
 		projectile.setOwner(player);
 		projectile.setPos(muzzle.x + direction.x * 0.7D, muzzle.y + direction.y * 0.7D,
 				muzzle.z + direction.z * 0.7D);
 		projectile.setDeltaMovement(direction.scale(speed));
 		projectile.hasImpulse = true;
+		projectile.hurtMarked = true;
 	}
 
 	/**
@@ -1185,7 +1580,17 @@ public final class ParryManager {
 
 	/** True while the shot is a parry-boosted one that will burst on impact. */
 	public static boolean isBoostedProjectile(Projectile projectile) {
-		return BOOSTED_PROJECTILES.containsKey(projectile.getId());
+		return projectile != null && BOOSTED_PROJECTILES.containsKey(projectile.getId());
+	}
+
+	/** True for a primed TNT sent flying by a parry. */
+	public static boolean isParriedTnt(Entity entity) {
+		return entity != null && PARRIED_TNT.containsKey(entity.getId());
+	}
+
+	/** True for a projectile turned around by a parry. */
+	public static boolean isReflectedShot(Projectile projectile) {
+		return projectile != null && REFLECTED.containsKey(projectile.getId());
 	}
 
 	/**
@@ -1229,8 +1634,9 @@ public final class ParryManager {
 		}
 
 		int id = direct.getId();
-		boolean blast = event.getSource().is(DamageTypeTags.IS_EXPLOSION)
-				&& (PARRIED_TNT.containsKey(id) || BOOSTED_PROJECTILES.containsKey(id));
+		boolean blast = event.getSource().is(ModDamage.PARRY_BLAST)
+				|| (event.getSource().is(DamageTypeTags.IS_EXPLOSION)
+						&& (PARRIED_TNT.containsKey(id) || BOOSTED_PROJECTILES.containsKey(id)));
 
 		if (blast || REFLECTED.containsKey(id)) {
 			event.setAmount((float) (event.getAmount()
@@ -1240,6 +1646,7 @@ public final class ParryManager {
 
 	public static void tick() {
 		tick++;
+		regenExhaustion();
 		updateFreeze();
 		parryFallingAnvils();
 		flushDeflected();
@@ -1278,6 +1685,11 @@ public final class ParryManager {
 		STATES.clear();
 		COOLDOWNS.clear();
 		SELECTED.clear();
+		EXHAUSTION.clear();
+		KNUCKLE_LOCK_UNTIL.clear();
+		STORED_PUNCH.clear();
+		LAST_PUNCH_TICK.clear();
+		LAST_PUNCH_ARM.clear();
 		DEFLECTED.clear();
 		LAST_SHOT.clear();
 		PARRY_GUARD.clear();

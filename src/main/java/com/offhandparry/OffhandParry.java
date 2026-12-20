@@ -13,6 +13,13 @@ import com.offhandparry.parry.AnvilParry;
 import com.offhandparry.parry.ParryManager;
 import com.offhandparry.parry.ProjectileWindup;
 import com.offhandparry.particle.ParriableParticleOptions;
+import com.nethermaysquake.compat.BelowlandCompat;
+import com.nethermaysquake.compat.EthanPrime;
+import com.nethermaysquake.compat.SisyphusPrime;
+import com.nethermaysquake.net.DesolationConfirmPayload;
+import com.nethermaysquake.net.DesolationConfirmedPayload;
+import com.nethermaysquake.net.EthanAnimPayload;
+import com.nethermaysquake.net.EthanMusicPayload;
 
 import com.mojang.serialization.MapCodec;
 import com.nethermaysquake.NetherMaySquake;
@@ -110,6 +117,92 @@ public final class OffhandParry {
 	/** The winch reeling in. */
 	public static final DeferredHolder<SoundEvent, SoundEvent> WHIPLASH_PULL =
 			SOUNDS.register("whiplash_pull", () -> SoundEvent.createVariableRangeEvent(id("whiplash_pull")));
+	/** Ethan Prime's intro speech music. */
+	public static final DeferredHolder<SoundEvent, SoundEvent> ETHAN_PRIME_INTRO =
+			SOUNDS.register("ethan_prime_intro",
+					() -> SoundEvent.createVariableRangeEvent(id("ethan_prime_intro")));
+	/** Ethan Prime's boss fight theme song. */
+	public static final DeferredHolder<SoundEvent, SoundEvent> ETHAN_PRIME_FIGHT =
+			SOUNDS.register("ethan_prime_fight",
+					() -> SoundEvent.createVariableRangeEvent(id("ethan_prime_fight")));
+	/** Ethan Prime's distorted scream from the outro ("Agh!"). */
+	public static final DeferredHolder<SoundEvent, SoundEvent> ETHAN_PRIME_SCREAM =
+			SOUNDS.register("ethan_prime_scream",
+					() -> SoundEvent.createVariableRangeEvent(id("ethan_prime_scream")));
+	/** The complete spoken intro track, played together with the intro song. */
+	public static final DeferredHolder<SoundEvent, SoundEvent> ETHAN_PRIME_INTRO_VOCALS =
+			SOUNDS.register("ethan_prime_intro_vocals",
+					() -> SoundEvent.createVariableRangeEvent(id("ethan_prime_intro_vocals")));
+	/** The complete spoken death outro: "Agh!" and the three lines. */
+	public static final DeferredHolder<SoundEvent, SoundEvent> ETHAN_PRIME_OUTRO =
+			SOUNDS.register("ethan_prime_outro",
+					() -> SoundEvent.createVariableRangeEvent(id("ethan_prime_outro")));
+	/** Fight voice lines; each event picks one of its recorded takes. */
+	public static final DeferredHolder<SoundEvent, SoundEvent> ETHAN_VOICE_THY_END =
+			SOUNDS.register("ethan_voice_thy_end",
+					() -> SoundEvent.createVariableRangeEvent(id("ethan_voice_thy_end")));
+	public static final DeferredHolder<SoundEvent, SoundEvent> ETHAN_VOICE_PREPARE =
+			SOUNDS.register("ethan_voice_prepare",
+					() -> SoundEvent.createVariableRangeEvent(id("ethan_voice_prepare")));
+	public static final DeferredHolder<SoundEvent, SoundEvent> ETHAN_VOICE_JUDGEMENT =
+			SOUNDS.register("ethan_voice_judgement",
+					() -> SoundEvent.createVariableRangeEvent(id("ethan_voice_judgement")));
+	public static final DeferredHolder<SoundEvent, SoundEvent> ETHAN_VOICE_DIE =
+			SOUNDS.register("ethan_voice_die",
+					() -> SoundEvent.createVariableRangeEvent(id("ethan_voice_die")));
+	public static final DeferredHolder<SoundEvent, SoundEvent> ETHAN_VOICE_CRUSH =
+			SOUNDS.register("ethan_voice_crush",
+					() -> SoundEvent.createVariableRangeEvent(id("ethan_voice_crush")));
+	public static final DeferredHolder<SoundEvent, SoundEvent> ETHAN_VOICE_USELESS =
+			SOUNDS.register("ethan_voice_useless",
+					() -> SoundEvent.createVariableRangeEvent(id("ethan_voice_useless")));
+	public static final DeferredHolder<SoundEvent, SoundEvent> ETHAN_VOICE_WEAK =
+			SOUNDS.register("ethan_voice_weak",
+					() -> SoundEvent.createVariableRangeEvent(id("ethan_voice_weak")));
+	public static final DeferredHolder<SoundEvent, SoundEvent> ETHAN_VOICE_HURT =
+			SOUNDS.register("ethan_voice_hurt",
+					() -> SoundEvent.createVariableRangeEvent(id("ethan_voice_hurt")));
+	/** Pheely Prime's intro speech music. */
+	public static final DeferredHolder<SoundEvent, SoundEvent> PHEELY_PRIME_INTRO =
+			SOUNDS.register("pheely_prime_intro",
+					() -> SoundEvent.createVariableRangeEvent(id("pheely_prime_intro")));
+	/** Pheely Prime's fight theme. */
+	public static final DeferredHolder<SoundEvent, SoundEvent> PHEELY_PRIME_FIGHT =
+			SOUNDS.register("pheely_prime_fight",
+					() -> SoundEvent.createVariableRangeEvent(id("pheely_prime_fight")));
+	public static final DeferredHolder<SoundEvent, SoundEvent> PHEELY_PRIME_INTRO_VOCALS =
+			SOUNDS.register("pheely_prime_intro_vocals",
+					() -> SoundEvent.createVariableRangeEvent(id("pheely_prime_intro_vocals")));
+	public static final DeferredHolder<SoundEvent, SoundEvent> PHEELY_PRIME_THIS_PRISON =
+			SOUNDS.register("pheely_prime_this_prison",
+					() -> SoundEvent.createVariableRangeEvent(id("pheely_prime_this_prison")));
+	public static final DeferredHolder<SoundEvent, SoundEvent> PHEELY_PRIME_OUTRO_VOCALS =
+			SOUNDS.register("pheely_prime_outro_vocals",
+					() -> SoundEvent.createVariableRangeEvent(id("pheely_prime_outro_vocals")));
+	public static final DeferredHolder<SoundEvent, SoundEvent> PHEELY_PRIME_LAUGH =
+			SOUNDS.register("pheely_prime_laugh",
+					() -> SoundEvent.createVariableRangeEvent(id("pheely_prime_laugh")));
+	public static final DeferredHolder<SoundEvent, SoundEvent> PHEELY_VOICE_YOU_CANT_ESCAPE =
+			SOUNDS.register("pheely_voice_you_cant_escape",
+					() -> SoundEvent.createVariableRangeEvent(id("pheely_voice_you_cant_escape")));
+	public static final DeferredHolder<SoundEvent, SoundEvent> PHEELY_VOICE_DESTROY =
+			SOUNDS.register("pheely_voice_destroy",
+					() -> SoundEvent.createVariableRangeEvent(id("pheely_voice_destroy")));
+	public static final DeferredHolder<SoundEvent, SoundEvent> PHEELY_VOICE_BE_GONE =
+			SOUNDS.register("pheely_voice_be_gone",
+					() -> SoundEvent.createVariableRangeEvent(id("pheely_voice_be_gone")));
+	public static final DeferredHolder<SoundEvent, SoundEvent> PHEELY_VOICE_THIS_WILL_HURT =
+			SOUNDS.register("pheely_voice_this_will_hurt",
+					() -> SoundEvent.createVariableRangeEvent(id("pheely_voice_this_will_hurt")));
+	public static final DeferredHolder<SoundEvent, SoundEvent> PHEELY_VOICE_NICE_TRY =
+			SOUNDS.register("pheely_voice_nice_try",
+					() -> SoundEvent.createVariableRangeEvent(id("pheely_voice_nice_try")));
+	public static final DeferredHolder<SoundEvent, SoundEvent> PHEELY_VOICE_YES_THAT_SIT =
+			SOUNDS.register("pheely_voice_yes_that_sit",
+					() -> SoundEvent.createVariableRangeEvent(id("pheely_voice_yes_that_sit")));
+	public static final DeferredHolder<SoundEvent, SoundEvent> PHEELY_VOICE_KEEP_THEM_COMING =
+			SOUNDS.register("pheely_voice_keep_them_coming",
+					() -> SoundEvent.createVariableRangeEvent(id("pheely_voice_keep_them_coming")));
 
 	public static final DeferredRegister<ParticleType<?>> PARTICLES =
 			DeferredRegister.create(Registries.PARTICLE_TYPE, NAMESPACE);
@@ -140,11 +233,27 @@ public final class OffhandParry {
 		NeoForge.EVENT_BUS.addListener(OffhandParry::onServerTick);
 		NeoForge.EVENT_BUS.addListener(OffhandParry::onServerStopped);
 		NeoForge.EVENT_BUS.addListener(OffhandParry::onPlayerLogin);
+		NeoForge.EVENT_BUS.addListener(OffhandParry::onPlayerRespawn);
 		NeoForge.EVENT_BUS.addListener(OffhandParry::onStartTracking);
 		NeoForge.EVENT_BUS.addListener(OffhandParry::onEntityJoinLevel);
 		NeoForge.EVENT_BUS.addListener(OffhandParry::onProjectileImpact);
 		NeoForge.EVENT_BUS.addListener(OffhandParry::onIncomingDamage);
+		NeoForge.EVENT_BUS.addListener(BelowlandCompat::scaleVanillaBossDamage);
 		NeoForge.EVENT_BUS.addListener(AnvilParry::onIncomingDamage);
+		NeoForge.EVENT_BUS.addListener(EthanPrime::onServerTick);
+		NeoForge.EVENT_BUS.addListener(EthanPrime::onExplosionDetonate);
+		NeoForge.EVENT_BUS.addListener(EthanPrime::onLivingDeath);
+		NeoForge.EVENT_BUS.addListener(EthanPrime::onIncomingDamage);
+		NeoForge.EVENT_BUS.addListener(EthanPrime::onLivingDamagePost);
+		NeoForge.EVENT_BUS.addListener(EthanPrime::onRegisterCommands);
+		NeoForge.EVENT_BUS.addListener(EthanPrime::onPlayerRespawn);
+		NeoForge.EVENT_BUS.addListener(SisyphusPrime::onServerTick);
+		NeoForge.EVENT_BUS.addListener(SisyphusPrime::onEntityJoin);
+		NeoForge.EVENT_BUS.addListener(SisyphusPrime::onBlockPlaced);
+		NeoForge.EVENT_BUS.addListener(SisyphusPrime::onLivingDeath);
+		NeoForge.EVENT_BUS.addListener(SisyphusPrime::onIncomingDamage);
+		NeoForge.EVENT_BUS.addListener(SisyphusPrime::onLivingDamagePost);
+		NeoForge.EVENT_BUS.addListener(SisyphusPrime::onPlayerRespawn);
 
 		if (FMLEnvironment.dist.isClient()) {
 			com.offhandparry.client.OffhandParryClient.init(modBus);
@@ -170,7 +279,7 @@ public final class OffhandParry {
 		registrar.playToServer(ArmSwapPayload.TYPE, ArmSwapPayload.STREAM_CODEC, (payload, context) -> {
 			context.enqueueWork(() -> {
 				if (context.player() instanceof ServerPlayer player) {
-					ParryManager.select(player, payload.arm());
+					ParryManager.requestSwap(player, payload.arm());
 				}
 			});
 		});
@@ -239,6 +348,39 @@ public final class OffhandParry {
 						payload.player(), payload.arm()));
 			}
 		});
+
+		// Desolation near Ethan's Ingot asks first before waking phase 2 Ethan.
+		registrar.playToClient(DesolationConfirmPayload.TYPE, DesolationConfirmPayload.STREAM_CODEC,
+				(payload, context) -> {
+					if (FMLEnvironment.dist.isClient()) {
+						context.enqueueWork(com.nethermaysquake.client.DesolationConfirmClient::open);
+					}
+				});
+
+		registrar.playToServer(DesolationConfirmedPayload.TYPE, DesolationConfirmedPayload.STREAM_CODEC,
+				(payload, context) -> {
+					context.enqueueWork(() -> {
+						if (context.player() instanceof ServerPlayer player) {
+							BelowlandCompat.runDesolationConfirmed(player);
+						}
+					});
+				});
+
+		// Attack animation cue for Ethan Prime's humanoid model.
+		registrar.playToClient(EthanAnimPayload.TYPE, EthanAnimPayload.STREAM_CODEC,
+				(payload, context) -> {
+					if (FMLEnvironment.dist.isClient()) {
+						context.enqueueWork(() -> com.nethermaysquake.client.EthanAnimClient.play(payload));
+					}
+				});
+
+		// Intro and fight music for Ethan Prime.
+		registrar.playToClient(EthanMusicPayload.TYPE, EthanMusicPayload.STREAM_CODEC,
+				(payload, context) -> {
+					if (FMLEnvironment.dist.isClient()) {
+						context.enqueueWork(() -> com.nethermaysquake.client.EthanMusicClient.handle(payload));
+					}
+				});
 	}
 
 	private static void onLevelTick(LevelTickEvent.Post event) {
@@ -294,6 +436,13 @@ public final class OffhandParry {
 		}
 	}
 
+	/** A respawned player starts with a full punch meter and no pending arm lock. */
+	private static void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
+		if (event.getEntity() instanceof ServerPlayer player) {
+			ParryManager.resetOnRespawn(player);
+		}
+	}
+
 	/** A player who has just become visible gets the arm the other one has out. */
 	private static void onStartTracking(PlayerEvent.StartTracking event) {
 		if (event.getEntity() instanceof ServerPlayer viewer
@@ -306,5 +455,7 @@ public final class OffhandParry {
 		ParryManager.clear();
 		ProjectileWindup.clear();
 		dev.ultramovement.combat.MaceSpeedDamage.clear();
+		EthanPrime.clear();
+		SisyphusPrime.clear();
 	}
 }

@@ -1,6 +1,7 @@
 package com.offhandparry.mixin;
 
 import com.offhandparry.client.OffhandParryClient;
+import com.nethermaysquake.compat.BelowlandCompat;
 import dev.ultramovement.client.MaceClient;
 import dev.ultramovement.combat.MaceHitbox;
 
@@ -75,6 +76,7 @@ public class MinecraftMixin {
 			// The world is frozen, but the camera still turns: the turn made during this hit-stop
 			// is what aims the wind burst that follows it.
 			Minecraft self = (Minecraft) (Object) this;
+			keepAudioTicking();
 			if (self.player != null && self.screen == null) {
 				((MouseHandlerAccessor) mouseHandler).offhandparry$turnPlayer(1.0D);
 			}
@@ -83,7 +85,20 @@ public class MinecraftMixin {
 		}
 
 		if (OffhandParryClient.isFreezeFrameActive()) {
+			keepAudioTicking();
 			ci.cancel();
 		}
+	}
+
+	/**
+	 * The freeze frame cancels {@code Minecraft.tick()}, which normally ticks the sound engine and
+	 * fires {@code ClientTickEvent.Post}. Skipping the sound engine starves streaming music until
+	 * the channel is dropped, and Belowland's parry effect pauses sound on that post event and
+	 * only resumes it when the event ticks again. Keep both running during the freeze.
+	 */
+	private void keepAudioTicking() {
+		Minecraft self = (Minecraft) (Object) this;
+		self.getSoundManager().tick(false);
+		BelowlandCompat.tickClientAudioTick();
 	}
 }

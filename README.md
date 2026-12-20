@@ -116,4 +116,4 @@ from the file on load and reload, so `/reload` is enough after a hand edit.
 ./gradlew build
 ```
 
-The jar is written to `build/libs/nether-may-squake-1.3.jar`.
+The jar is written to `build/libs/nether-may-squake-2.0.jar`.

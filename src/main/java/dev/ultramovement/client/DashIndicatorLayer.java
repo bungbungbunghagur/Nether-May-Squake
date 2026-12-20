@@ -56,22 +56,28 @@ public final class DashIndicatorLayer implements LayeredDraw.Layer {
         int y = graphics.guiHeight() / 2 - 16;
         int totalWidth = max * PIP_WIDTH + (max - 1) * PIP_GAP;
         int x = centerX - totalWidth / 2;
+        int dashColor = config.dashColor;
 
         for (int i = 0; i < max; i++) {
             int left = x + i * (PIP_WIDTH + PIP_GAP);
             int right = left + PIP_WIDTH;
-            graphics.fill(left, y, right, y + PIP_HEIGHT, withAlpha(EMPTY_COLOR, alpha));
+            graphics.fill(left, y, right, y + PIP_HEIGHT, withAlphaRole(dashColor, 0x60, alpha));
 
             float fill = i < charges ? 1.0f : (i == charges ? recharge : 0.0f);
             if (fill > 0.0f) {
                 int filledRight = left + Math.max(1, Math.round(PIP_WIDTH * Math.min(1.0f, fill)));
-                graphics.fill(left, y, filledRight, y + PIP_HEIGHT, withAlpha(FILLED_COLOR, alpha));
+                graphics.fill(left, y, filledRight, y + PIP_HEIGHT, withAlpha(dashColor, alpha));
             }
         }
     }
 
     private static int withAlpha(int color, float alpha) {
         int a = Math.round(((color >>> 24) & 0xFF) * alpha);
+        return (color & 0x00FFFFFF) | (a << 24);
+    }
+
+    private static int withAlphaRole(int color, int alpha, float fade) {
+        int a = Math.round(alpha * fade);
         return (color & 0x00FFFFFF) | (a << 24);
     }
 }

@@ -1,5 +1,6 @@
 package com.offhandparry.mixin;
 
+import com.nethermaysquake.compat.BelowlandCompat;
 import com.offhandparry.parry.ParryManager;
 
 import net.minecraft.tags.DamageTypeTags;
@@ -60,19 +61,31 @@ public abstract class PlayerEntityMixin {
 
 		// Explosions are only parryable when the config option is turned on (off by default).
 		if (source.is(DamageTypeTags.IS_EXPLOSION)) {
-			if (ParryManager.tryDeflectExplosion(player)) {
+			if (ParryManager.tryDeflectExplosion(player, source)) {
 				cir.setReturnValue(false);
 			}
 
 			return;
 		}
 
-		// Melee: the attacking mob is the direct entity.
+		// Melee: the attacking mob is the direct entity. Some modded attacks, such as The Broken
+		// Script's null mobs and Sub Anomaly 1, set only the causing entity.
+		LivingEntity attacker = source.getDirectEntity() instanceof LivingEntity directAttacker
+				? directAttacker
+				: (source.getDirectEntity() == null
+						&& source.getEntity() instanceof LivingEntity causingAttacker
+						? causingAttacker : null);
 
-		if (source.getDirectEntity() instanceof LivingEntity attacker
-				&& ParryManager.tryDeflectMelee(player, attacker, amount)) {
-			cir.setReturnValue(false);
-			return;
+		if (attacker != null) {
+			// On Violent and above, Ethan Prime's phase 2 melee cannot be parried at all.
+			if (BelowlandCompat.isEthanPrimeMeleeLocked(attacker)
+					|| BelowlandCompat.isPheelyPrimeMeleeLocked(attacker)) {
+				return;
+			}
+			if (ParryManager.tryDeflectMelee(player, attacker, amount)) {
+				cir.setReturnValue(false);
+				return;
+			}
 		}
 
 		// Belowland's instant-kill and death-cutscene attacks, including those with no attacker.

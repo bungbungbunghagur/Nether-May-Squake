@@ -33,6 +33,10 @@ public final class ModSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> HURT = sound("hurt");
     public static final DeferredHolder<SoundEvent, SoundEvent> ROBOT_JUMP = sound("robot_jump");
     public static final DeferredHolder<SoundEvent, SoundEvent> JARMO_JUMP = sound("jarmo_jump");
+    /** The first dash bar refilling, the last one refilling, and every bar in between. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> DASH_REFILL_1 = sound("dash_refill_1");
+    public static final DeferredHolder<SoundEvent, SoundEvent> DASH_REFILL_2 = sound("dash_refill_2");
+    public static final DeferredHolder<SoundEvent, SoundEvent> DASH_REFILL_3 = sound("dash_refill_3");
 
     private ModSounds() {
     }

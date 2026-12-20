@@ -18,6 +18,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.FallingBlockEntity;
@@ -246,6 +247,12 @@ public final class AnvilParry {
         anvil.discard();
     }
 
+    /** The player who threw or parried this anvil, if they are still online. */
+    public static ServerPlayer ownerOf(FallingBlockEntity anvil) {
+        Tracked tracked = anvil == null ? null : TRACKED.get(anvil.getId());
+        return tracked == null ? null : ownedPlayer(tracked);
+    }
+
     private static ServerPlayer ownedPlayer(Tracked tracked) {
         if (tracked.owner == null || tracked.level.getServer() == null) {
             return null;
@@ -332,7 +339,9 @@ public final class AnvilParry {
             }
 
             CONTACT_HITS.put(key, now);
-            target.hurt(anvil.damageSources().fallingBlock(anvil), damage);
+            ServerPlayer owner = ownerOf(anvil);
+            DamageSource source = anvil.damageSources().source(ModDamage.ANVIL, anvil, owner);
+            ModDamage.dealUltraDamage(target, source, damage);
         }
     }
 

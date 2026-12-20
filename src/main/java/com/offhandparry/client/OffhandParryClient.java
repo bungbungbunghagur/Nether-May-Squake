@@ -93,7 +93,7 @@ public final class OffhandParryClient {
 	private static final long PUNCH_MILLIS = 300L;
 	/** The knuckleblaster stays thrown out this long, waiting on the held button (0.7s). */
 	private static final long KNUCKLE_HOLD_MILLIS = 700L;
-	/** The reload starts half a second after the blast. */
+	/** The shell-ejecting reload starts a moment after the blast. */
 	private static final long RELOAD_DELAY_MILLIS = 500L;
 	/** The fist snapping straight out at the start of a knuckleblaster punch. */
 	private static final long KNUCKLE_OUT_MILLIS = 110L;
@@ -107,10 +107,7 @@ public final class OffhandParryClient {
 	private static final long WHIPLASH_MISS_HOLD_MILLIS = 110L;
 	/** The reel: the arm is drawn back past its rest pose and settles, on the bob's own clock. */
 	private static final long WHIPLASH_REEL_MILLIS = ArmType.WHIPLASH_REEL_TICKS * 50L;
-	/**
-	 * How long the arm takes to re-cock itself. The cooldown now only starts when the button is let
-	 * go, so the reload cannot be timed against it: it gets a stretch of its own instead.
-	 */
+	/** How long the reload clip takes: the same 0.42s as before the overhaul. */
 	private static final long RELOAD_MIN_MILLIS = 420L;
 
 	public static KeyMapping parryKey;
@@ -170,6 +167,10 @@ public final class OffhandParryClient {
 	private static ArmType punchArm = ArmType.FEEDBACKER;
 	/** Per-arm cooldowns, matching the server so a press only goes out when it can land. */
 	private static final int[] COOLDOWNS = new int[ArmType.values().length];
+	/** Shared punch exhaustion meter mirrored on the client, same rules as the server. */
+	private static double exhaustion = ArmType.EXHAUSTION_MAX;
+	/** True once the current knuckleblaster punch fired its shockwave. */
+	private static boolean knuckleBlasted;
 	private static long flashUntil;
 	private static long freezeUntil;
 
@@ -260,6 +261,13 @@ public final class OffhandParryClient {
 
 		Minecraft client = Minecraft.getInstance();
 
+		if (client.player == null || client.player.isDeadOrDying()) {
+			exhaustion = ArmType.EXHAUSTION_MAX;
+		} else {
+			exhaustion = Math.min(ArmType.EXHAUSTION_MAX,
+					exhaustion + ArmType.EXHAUSTION_REGEN_PER_TICK);
+		}
+
 		while (swapKey != null && swapKey.consumeClick()) {
 			if (client.player == null || client.getConnection() == null) {
 				continue;
@@ -267,6 +275,9 @@ public final class OffhandParryClient {
 
 			ArmType next = ArmClientState.local().other();
 			ArmClientState.setLocal(next);
+			// Reload cancel: swapping arms skips the Knuckleblaster's reload animation.
+			COOLDOWNS[ArmType.KNUCKLEBLASTER.ordinal()] = 0;
+			reloadStartMillis = 0L;
 			PacketDistributor.sendToServer(new ArmSwapPayload(next));
 			client.player.displayClientMessage(Component.translatable(next.translationKey()), true);
 		}
@@ -418,17 +429,26 @@ public final class OffhandParryClient {
 			return;
 		}
 
+		// The shared meter must be at or above 1 point to punch.
+		if (exhaustion < ArmType.EXHAUSTION_THRESHOLD) {
+			return;
+		}
+
 		if (arm.knuckleblaster()) {
-			// Still out from the last press: the button has not been let go of yet.
-			if (knucklePunchMillis > 0L && knuckleJoltMillis <= 0L) {
+			// Still out from the last press, snapping back, or reloading: one punch at a time.
+			if (knucklePunchMillis > 0L || knuckleReloading()) {
 				return;
 			}
+			exhaustion = Math.max(-0.5D, exhaustion - ArmType.EXHAUSTION_KNUCKLE_COST);
 
 			// Out and held: the blast, the jolt and the reload all hang off the button. Its clock
 			// starts when the button comes up, so the shockwave always lands inside the cooldown.
 			startKnuckle(arm, key);
 		} else {
+			exhaustion = Math.max(-0.5D, exhaustion - ArmType.EXHAUSTION_FEEDBACKER_COST);
 			COOLDOWNS[arm.ordinal()] = arm.cooldownTicks();
+			// Reload cancel: a Feedbacker punch skips the Knuckleblaster's reload animation.
+			reloadStartMillis = 0L;
 			// The press swings the custom clip right away; a deflect parry swaps it for vanilla's punch.
 			startClip(arm);
 		}
@@ -446,9 +466,12 @@ public final class OffhandParryClient {
 		}
 
 		knuckleHoldKey = null;
-		COOLDOWNS[ArmType.KNUCKLEBLASTER.ordinal()] = Math.max(
-				COOLDOWNS[ArmType.KNUCKLEBLASTER.ordinal()],
-				ArmType.KNUCKLEBLASTER.cooldownTicks());
+		// A plain tap leaves only the 0.87s punch animation lock. A blast that went off is
+		// already locked by its reload animation; after that the exhaustion meter takes over.
+		if (!knuckleBlasted) {
+			COOLDOWNS[ArmType.KNUCKLEBLASTER.ordinal()] = Math.max(
+					COOLDOWNS[ArmType.KNUCKLEBLASTER.ordinal()], ArmType.KNUCKLE_TAP_LOCK_TICKS);
+		}
 		// The server needs the release either way: it holds the arm until the button is up.
 		PacketDistributor.sendToServer(new KnuckleReleasePayload());
 
@@ -460,12 +483,18 @@ public final class OffhandParryClient {
 		startKnuckleJolt(false);
 	}
 
-	/** The held punch paid off: jolt the fist back, then reload out the rest of the cooldown. */
+	/** Current shared punch meter, for the HUD. 2 is full and 1 is the punch threshold. */
+	public static double getExhaustion() {
+		return exhaustion;
+	}
+
+	/** The held punch paid off: jolt the fist back, then play the reload clip. */
 	public static void onKnuckleBlast() {
 		if (knucklePunchMillis <= 0L || knuckleJoltMillis > 0L) {
 			return;
 		}
 
+		knuckleBlasted = true;
 		startKnuckleJolt(true);
 	}
 
@@ -761,6 +790,7 @@ public final class OffhandParryClient {
 	private static void startKnuckle(ArmType arm, KeyMapping key) {
 		knucklePunchMillis = System.currentTimeMillis();
 		knuckleJoltMillis = 0L;
+		knuckleBlasted = false;
 		knuckleArm = arm;
 		knuckleHoldKey = key;
 		// A punch thrown while the last reload is still running takes the arm over from it.
@@ -781,13 +811,10 @@ public final class OffhandParryClient {
 			return;
 		}
 
-		long cooldown = knuckleArm.cooldownTicks() * 50L;
-
-		// The reload starts half a second after the blast and runs at its own pace. It used to fill
-		// the rest of the cooldown, but that clock starts on the button's release now, so timing it
-		// that way left the arm snapping back in a fifth of a second.
+		// The reload starts half a second after the blast and always plays at the pre-overhaul
+		// speed, independent of the longer arm cooldown.
 		reloadStartMillis = now + RELOAD_DELAY_MILLIS;
-		reloadDurationMillis = Math.max(RELOAD_MIN_MILLIS, cooldown - RELOAD_DELAY_MILLIS);
+		reloadDurationMillis = RELOAD_MIN_MILLIS;
 		reloadArm = knuckleArm;
 	}
 
@@ -1099,6 +1126,21 @@ public final class OffhandParryClient {
 		pose.translate(anchorX, anchorY, anchorZ);
 		pose.mulPose(Axis.XP.rotationDegrees(-20.0F * extension));
 		pose.translate(-anchorX, -anchorY, -anchorZ);
+	}
+
+	/** True while the knuckleblaster's reload clip is still due or playing. */
+	private static boolean knuckleReloading() {
+		if (reloadStartMillis <= 0L) {
+			return false;
+		}
+
+		if (System.currentTimeMillis() >= reloadStartMillis + reloadDurationMillis) {
+			reloadStartMillis = 0L;
+
+			return false;
+		}
+
+		return true;
 	}
 
 	/** 0..1 through the reload on wall clock, or a negative value when none is running. */

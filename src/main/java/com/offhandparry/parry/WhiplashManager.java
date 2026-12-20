@@ -9,12 +9,14 @@ import java.util.UUID;
 
 import com.offhandparry.OffhandParry;
 import com.offhandparry.arm.ArmType;
+import com.nethermaysquake.compat.BelowlandCompat;
 import com.nethermaysquake.config.NetherMaySquakeConfig;
 import com.offhandparry.net.WhiplashSpawnPayload;
 
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.InteractionHand;
@@ -25,9 +27,12 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.ButtonBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LanternBlock;
+import net.minecraft.world.level.block.LeverBlock;
 import net.minecraft.world.level.block.TorchBlock;
+import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -112,16 +117,31 @@ public final class WhiplashManager {
 		// pull instead, and only when the winch is moving the player.
 
 		Entity target = rayTarget(player, eye, end);
-		BlockHitResult block = level.clip(new ClipContext(eye, end, ClipContext.Block.COLLIDER,
-				ClipContext.Fluid.NONE, player));
+		BlockHitResult block = pickStrikeBlock(level, player, eye, end);
 		boolean hitBlock = block.getType() != HitResult.Type.MISS;
 		Vec3 blockPoint = hitBlock ? block.getLocation() : end;
 		double blockDistance = hitBlock ? eye.distanceTo(blockPoint) : Double.MAX_VALUE;
 
+		boolean blockHitFirst = hitBlock && (target == null
+				|| blockDistance <= eye.distanceTo(target.getBoundingBox().getCenter()));
+
 		// Only when the spear strikes the block itself, not when the block merely stands behind
 		// whatever it did catch.
-		if (hitBlock && (target == null
-				|| blockDistance <= eye.distanceTo(target.getBoundingBox().getCenter()))) {
+		if (blockHitFirst) {
+			BlockState hitState = level.getBlockState(block.getBlockPos());
+			if (hitState.getBlock() instanceof LeverBlock || hitState.getBlock() instanceof ButtonBlock) {
+				activateInteractable(level, player, block, hitState);
+				level.sendParticles(ParticleTypes.ELECTRIC_SPARK,
+						blockPoint.x, blockPoint.y, blockPoint.z, 8, 0.15D, 0.15D, 0.15D, 0.05D);
+				level.playSound(null, blockPoint.x, blockPoint.y, blockPoint.z,
+						OffhandParry.WHIPLASH_CATCH.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
+				int flight = flightTicks(eye.distanceTo(blockPoint));
+				PacketDistributor.sendToPlayersTrackingEntityAndSelf(player,
+						new WhiplashSpawnPayload(player.getId(), -1,
+								blockPoint.x, blockPoint.y, blockPoint.z, flight * 50, flight * 50,
+								false, false, false));
+				return flight + ArmType.WHIPLASH_REEL_TICKS;
+			}
 			placeOffhandBlock(player, level, block);
 		}
 
@@ -153,9 +173,10 @@ public final class WhiplashManager {
 		int flight = flightTicks(eye.distanceTo(blockPoint));
 
 		// The winch starts the moment the bob is as far out as it is going, matching the reel the
-		// client plays as the spear comes home. The clink is played by the client at the fishing
-		// hook's own position, on the tick the hook reaches a surface it struck.
-		PULLBACKS.add(new Pullback(player, tick + flight, hitBlock ? blockPoint : null));
+		// client plays as the spear comes home. The clink is played by each client on the hook
+		// itself when the hook reaches the struck block, so it is heard there and never at the
+		// thrower's ears.
+		PULLBACKS.add(new Pullback(player, tick + flight));
 		PacketDistributor.sendToPlayersTrackingEntityAndSelf(player,
 				new WhiplashSpawnPayload(player.getId(), -1,
 						blockPoint.x, blockPoint.y, blockPoint.z, flight * 50, flight * 50,
@@ -185,8 +206,48 @@ public final class WhiplashManager {
 	private static boolean grabbable(ServerLevel level, net.minecraft.core.BlockPos pos) {
 		BlockState state = level.getBlockState(pos);
 
-		return state.is(Blocks.IRON_BARS) || state.is(BlockTags.FENCES)
-				|| state.is(BlockTags.WALLS);
+		return state.is(Blocks.IRON_BARS) || state.is(Blocks.LADDER)
+				|| state.is(BlockTags.FENCES) || state.is(BlockTags.WALLS);
+	}
+
+	/**
+	 * Levers and buttons have no collision shape, so the ordinary collider ray passes straight
+	 * through them. Check their outline shape as well and take it when it is the nearer hit.
+	 */
+	private static BlockHitResult pickStrikeBlock(ServerLevel level, ServerPlayer player,
+			Vec3 eye, Vec3 end) {
+		BlockHitResult collider = level.clip(new ClipContext(eye, end, ClipContext.Block.COLLIDER,
+				ClipContext.Fluid.NONE, player));
+		BlockHitResult outline = level.clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE,
+				ClipContext.Fluid.NONE, player));
+		if (outline.getType() == HitResult.Type.MISS) {
+			return collider;
+		}
+		BlockState state = level.getBlockState(outline.getBlockPos());
+		if (!(state.getBlock() instanceof LeverBlock) && !(state.getBlock() instanceof ButtonBlock)) {
+			return collider;
+		}
+		if (collider.getType() == HitResult.Type.MISS
+				|| eye.distanceTo(outline.getLocation()) <= eye.distanceTo(collider.getLocation())) {
+			return outline;
+		}
+		return collider;
+	}
+
+	/** Flips a lever or force-presses a button caught by the spear, as if used by hand. */
+	private static void activateInteractable(ServerLevel level, ServerPlayer player, BlockHitResult hit,
+			BlockState state) {
+		net.minecraft.core.BlockPos pos = hit.getBlockPos();
+		if (state.getBlock() instanceof ButtonBlock button) {
+			button.press(state, level, pos, player);
+			return;
+		}
+		boolean powered = !state.getValue(LeverBlock.POWERED);
+		level.setBlock(pos, state.setValue(LeverBlock.POWERED, powered), 3);
+		level.playSound(null, pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D,
+				SoundEvents.LEVER_CLICK, SoundSource.BLOCKS, 0.6F, powered ? 0.6F : 0.5F);
+		level.gameEvent(player,
+				powered ? GameEvent.BLOCK_ACTIVATE : GameEvent.BLOCK_DEACTIVATE, pos);
 	}
 
 	/**
@@ -329,7 +390,7 @@ public final class WhiplashManager {
 				}
 
 				// Heavy things stay put and wind the player in; light things come to the player.
-				if (hook.target.getBbHeight() > HEAVY_HEIGHT) {
+				if (pullsPlayer(hook.target)) {
 					pullPlayer(player, centre.subtract(player.getEyePosition()).normalize());
 				} else {
 					// Aimed at the chest rather than the eyes, so a hauled item lands at the
@@ -361,6 +422,13 @@ public final class WhiplashManager {
 		}
 	}
 
+	/** True when the catch is heavy enough to pull the player in instead. The Prime bosses always are. */
+	private static boolean pullsPlayer(Entity target) {
+		return target.getBbHeight() > HEAVY_HEIGHT || BelowlandCompat.isBelowlandEthan(target)
+				|| com.nethermaysquake.compat.SisyphusPrime.isBoss(target)
+				|| com.nethermaysquake.compat.SisyphusPrime.isPheely(target);
+	}
+
 	/** A catch is home once its own box is touching the player's body. */
 	private static boolean arrived(ServerPlayer player, Entity target) {
 		return target.getBoundingBox().inflate(0.25D).intersects(player.getBoundingBox());
@@ -372,7 +440,11 @@ public final class WhiplashManager {
 
 		// The spear bites for a token amount; the point of it is the pull.
 		if (hook.target instanceof LivingEntity living) {
-			living.hurt(ModDamage.of(player, ModDamage.WHIPLASH), HOOK_DAMAGE);
+			boolean hit = ModDamage.dealUltraDamage(living, ModDamage.of(player, ModDamage.WHIPLASH), HOOK_DAMAGE);
+			if (hit) {
+				dev.ultramovement.survival.BloodHeal.healTarget(player, living,
+						dev.ultramovement.survival.BloodHeal.WHIPLASH);
+			}
 		}
 
 		level.sendParticles(ParticleTypes.ELECTRIC_SPARK, tip.x, tip.y, tip.z,
@@ -385,7 +457,7 @@ public final class WhiplashManager {
 
 		// The whoosh is the air going past you: it only belongs to a catch that winds the player in.
 		// A light mob being reeled towards you leaves you standing still, so nothing whooshes.
-		boolean windsPlayer = hook.target == null || hook.target.getBbHeight() > HEAVY_HEIGHT;
+		boolean windsPlayer = hook.target == null || pullsPlayer(hook.target);
 
 		if (windsPlayer) {
 			level.playSound(null, player.getX(), player.getY(), player.getZ(),
@@ -488,8 +560,8 @@ public final class WhiplashManager {
 		tick = 0L;
 	}
 
-	/** A whiff whose spear is still coming back; {@code clinkAt} is where it hit a block, if any. */
-	private record Pullback(ServerPlayer player, long at, Vec3 clinkAt) {
+	/** A whiff whose spear is still coming back. */
+	private record Pullback(ServerPlayer player, long at) {
 	}
 
 	private static final class Hook {

@@ -22,6 +22,11 @@
 	"subtitles.offhandparry.whiplash_whoosh": "Whiplash flies out",
 	"subtitles.offhandparry.whiplash_catch": "Whiplash latches on",
 	"subtitles.offhandparry.whiplash_pull": "Whiplash reels in",
+	"subtitles.offhandparry.ethan_prime_intro": "Ethan Prime intro",
+	"subtitles.offhandparry.ethan_prime_fight": "Ethan Prime theme",
+	"subtitles.offhandparry.ethan_prime_scream": "Ethan Prime screams",
+	"subtitles.offhandparry.pheely_prime_intro": "Pheely Prime intro",
+	"subtitles.offhandparry.pheely_prime_fight": "Pheely Prime theme",
 	"config.offhandparry.title": "ULTRA Arms",
 	"config.offhandparry.category.arms": "Arms & Parry",
 	"config.offhandparry.knuckleblasterParry": "Knuckleblaster Parry",
@@ -42,5 +47,9 @@
 	"death.attack.offhandparry.arm_punch": "%1$s was beaten to death by %2$s",
 	"death.attack.offhandparry.arm_shockwave": "%1$s was blasted apart by %2$s",
 	"death.attack.offhandparry.whiplash": "%1$s was reeled in and torn apart by %2$s",
-	"death.attack.offhandparry.riposte": "%1$s was parried into the ground by %2$s"
+	"death.attack.offhandparry.riposte": "%1$s was parried into the ground by %2$s",
+	"death.attack.offhandparry.anvil": "%1$s was flattened by an anvil from %2$s",
+	"death.attack.offhandparry.mace": "%1$s was jackhammered by %2$s",
+	"death.attack.offhandparry.parry_blast": "%1$s was blown apart by %2$s",
+	"death.attack.offhandparry.parry_shot": "%1$s was shot down by %2$s"
 }

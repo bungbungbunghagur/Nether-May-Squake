@@ -1,5 +1,6 @@
 package dev.ultramovement;
 
+import com.nethermaysquake.goop.client.GoopClient;
 import dev.ultramovement.client.DashIndicatorLayer;
 import dev.ultramovement.client.MaceClient;
 import dev.ultramovement.client.UltraHudLayer;
@@ -9,12 +10,14 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.util.Mth;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
+import net.neoforged.neoforge.client.event.ViewportEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import net.neoforged.neoforge.common.NeoForge;
 
@@ -26,6 +29,9 @@ import org.lwjgl.glfw.GLFW;
  */
 public final class UltraMovementClient {
 	public static KeyMapping dashKey;
+	/** Current camera roll in degrees, smoothed toward the strafe direction. */
+	private static float cameraRoll;
+	private static long lastRollNanos;
 	/** Set only by a real button press, never by the key repeat of a held button. */
 	private static boolean dashPressPending;
 	/** Set only by a real jump press, never by the key repeat of a held button. */
@@ -41,6 +47,9 @@ public final class UltraMovementClient {
 		NeoForge.EVENT_BUS.addListener(UltraMovementClient::onMovementInput);
 		NeoForge.EVENT_BUS.addListener(UltraMovementClient::onKeyInput);
 		NeoForge.EVENT_BUS.addListener(UltraMovementClient::onMouseInput);
+		NeoForge.EVENT_BUS.addListener(UltraHudLayer::onRenderLevelStage);
+		NeoForge.EVENT_BUS.addListener(UltraMovementClient::onCameraAngles);
+		GoopClient.init(modBus);
 		MaceClient.register();
 	}
 
@@ -52,10 +61,35 @@ public final class UltraMovementClient {
 	private static void registerGuiLayers(RegisterGuiLayersEvent event) {
 		event.registerAbove(VanillaGuiLayers.CROSSHAIR, UltraMovement.id("dash_charges"), new DashIndicatorLayer());
 		event.registerAbove(VanillaGuiLayers.HOTBAR, UltraMovement.id("ultrakill_hud"), new UltraHudLayer());
+		event.registerAboveAll(UltraMovement.id("ultrakill_hud_overlay"), UltraHudLayer.overlayLayer());
 	}
 
 	private static void onClientTick(ClientTickEvent.Post event) {
 		ClientMovement.tick(Minecraft.getInstance());
+	}
+
+	/**
+	 * Rolls the camera a little when the player moves sideways. Horizontal velocity is projected
+	 * onto the camera's right vector, so moving forward or standing still gives no roll.
+	 */
+	private static void onCameraAngles(ViewportEvent.ComputeCameraAngles event) {
+		Minecraft client = Minecraft.getInstance();
+		LocalPlayer player = client.player;
+		long now = System.nanoTime();
+		float dt = lastRollNanos == 0L ? 0.016F : Math.min(0.1F, (now - lastRollNanos) / 1.0E9F);
+		lastRollNanos = now;
+		if (player == null || !client.options.getCameraType().isFirstPerson()) {
+			cameraRoll *= Math.max(0.0F, 1.0F - dt * 10.0F);
+			return;
+		}
+		float yawRad = (float) Math.toRadians(event.getYaw());
+		var velocity = player.getDeltaMovement();
+		float strafe = (float) (-(velocity.x * Math.cos(yawRad) + velocity.z * Math.sin(yawRad)));
+		float target = Mth.clamp(strafe * 3.0F, -6.0F, 6.0F);
+		cameraRoll += (target - cameraRoll) * (1.0F - (float) Math.exp(-dt * 9.0F));
+		if (Math.abs(cameraRoll) > 0.01F) {
+			event.setRoll(event.getRoll() + cameraRoll);
+		}
 	}
 
 	private static void onMovementInput(MovementInputUpdateEvent event) {

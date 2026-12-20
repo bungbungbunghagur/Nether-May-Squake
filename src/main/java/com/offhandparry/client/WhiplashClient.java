@@ -134,7 +134,13 @@ public final class WhiplashClient {
 			// takes it from here - a whiff reels home from the same moment.
 			if (chain.flightOver(now)) {
 				chain.stopThrowSound(client);
-				chain.playClink(client);
+
+				// The hook has reached the block it struck: clink on the hook itself.
+				if (chain.hitSurface && !chain.clinkPlayed) {
+					chain.clinkPlayed = true;
+					Vec3 tip = chain.tip(level);
+					playClink(client, tip);
+				}
 			}
 
 			if (shooter == null || (chain.reeling() && now > chain.reelAt + REEL_MILLIS)
@@ -198,6 +204,24 @@ public final class WhiplashClient {
 
 		pose.popPose();
 		buffers.endBatch();
+	}
+
+	/** Plays the hook's clink at the hook position, not at the player. */
+	private static void playClink(Minecraft client, Vec3 at) {
+		client.getSoundManager().play(new SimpleSoundInstance(
+				OffhandParry.WHIPLASH_CLINK.get().getLocation(),
+				SoundSource.PLAYERS,
+				1.0F,
+				1.0F,
+				RandomSource.create(),
+				false,
+				0,
+				SoundInstance.Attenuation.LINEAR,
+				at.x,
+				at.y,
+				at.z,
+				false
+		));
 	}
 
 	/**
@@ -334,8 +358,9 @@ public final class WhiplashClient {
 		private final long outUntil;
 		/** When the spear stops flying out, which is also when it stops sounding. */
 		private final long flightOverAt;
-		/** True when the hook struck a block surface and should clink at that point. */
+		/** True when the hook struck a block, so the clink plays there on arrival. */
 		private final boolean hitSurface;
+		/** Set once the hook's clink has played, so it sounds only once. */
 		private boolean clinkPlayed;
 		/** The throw's own sound, held so the reel can cut it short. */
 		private SoundInstance throwSound;
@@ -352,28 +377,6 @@ public final class WhiplashClient {
 			this.outUntil = outUntil;
 			this.flightOverAt = bornAt + flightMillis;
 			this.hitSurface = hitSurface;
-		}
-
-		/**
-		 * The hook struck a surface: the clink plays from the hook's own place on the line, at the
-		 * moment the bob gets there. The volume grows with distance so a long throw is still heard
-		 * from where the hook is, instead of fading out before it reaches the player.
-		 */
-		private void playClink(Minecraft client) {
-			if (!hitSurface || clinkPlayed || client.level == null) {
-				return;
-			}
-
-			clinkPlayed = true;
-			float volume = 1.0F;
-
-			if (client.player != null) {
-				double distance = client.player.position().distanceTo(point);
-				volume = (float) Math.max(1.0D, distance / 8.0D);
-			}
-
-			client.level.playLocalSound(point.x, point.y, point.z,
-					OffhandParry.WHIPLASH_CLINK.get(), SoundSource.PLAYERS, volume, 1.0F, false);
 		}
 
 		/**

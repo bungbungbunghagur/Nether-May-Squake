@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import com.nethermaysquake.NetherMaySquake;
 import com.offhandparry.OffhandParry;
+import com.offhandparry.parry.ModDamage;
 import com.offhandparry.parry.ParryManager;
 
 import dev.ultramovement.net.MaceHitPayload;
@@ -14,6 +15,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -72,13 +74,31 @@ public final class MaceSpeedDamage {
 		}
 	}
 
+	/**
+	 * The player behind a mace swing. The swing's source is converted to the mod's own MACE type
+	 * before it lands, so both the custom type and a plain player attack count.
+	 */
+	private static ServerPlayer macePlayer(DamageSource source) {
+		if (source == null) {
+			return null;
+		}
+		if (!source.is(ModDamage.MACE) && !source.is(DamageTypeTags.IS_PLAYER_ATTACK)) {
+			return null;
+		}
+		Entity direct = source.getDirectEntity();
+		Entity cause = source.getEntity();
+		Entity attacker = direct instanceof Player ? direct : (cause instanceof Player ? cause : null);
+		if (attacker instanceof ServerPlayer player && player.getMainHandItem().is(Items.MACE)) {
+			return player;
+		}
+		return null;
+	}
+
 	@SubscribeEvent
 	public static void onIncomingDamage(LivingIncomingDamageEvent event) {
 		// Only the player's own mace swing: their shots and other damage are left alone.
-		if (!(event.getSource().getEntity() instanceof ServerPlayer player)
-				|| !(event.getSource().getDirectEntity() instanceof Player)
-				|| !event.getSource().is(DamageTypeTags.IS_PLAYER_ATTACK)
-				|| !player.getMainHandItem().is(Items.MACE)) {
+		ServerPlayer player = macePlayer(event.getSource());
+		if (player == null) {
 			return;
 		}
 
@@ -113,11 +133,8 @@ public final class MaceSpeedDamage {
 		if (!(event.getEntity() instanceof LivingEntity target) || target instanceof Player) {
 			return;
 		}
-		Entity attacker = event.getSource().getEntity();
-		if (!(attacker instanceof ServerPlayer player)
-				|| !(event.getSource().getDirectEntity() instanceof Player)
-				|| !event.getSource().is(DamageTypeTags.IS_PLAYER_ATTACK)
-				|| !player.getMainHandItem().is(Items.MACE)) {
+		ServerPlayer player = macePlayer(event.getSource());
+		if (player == null) {
 			return;
 		}
 

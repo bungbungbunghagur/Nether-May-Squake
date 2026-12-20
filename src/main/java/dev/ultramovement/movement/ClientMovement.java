@@ -16,11 +16,13 @@ import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -36,8 +38,8 @@ public final class ClientMovement {
     private static final double VANILLA_JUMP_HEIGHT = 1.2522;
     /** Vanilla walking works out at about 4.317 blocks a second. */
     private static final double VANILLA_WALK_PER_TICK = 0.21585;
-    /** Upward speed of every skip a slide takes off the water surface. */
-    private static final double WATER_BOUNCE = 0.32;
+    /** How close to the water surface the feet must be for a slide to skim instead of sink. */
+    private static final double WATER_SURFACE_DEPTH = 0.95;
     /** Ticks between water jumps, so holding jump cannot fly you straight up a pool. */
     private static final int WATER_JUMP_COOLDOWN_TICKS = 8;
     /** Ticks a wall jump keeps pushing you off the wall, so holding into it cannot pin you there. */
@@ -48,20 +50,36 @@ public final class ClientMovement {
      * taken as a quarter: a plain slam still slides at well over twice the normal speed.
      */
     private static final double SLAM_SLIDE_SCALE = 0.25;
+    /** Fastest a slide may go, in blocks per tick (72 blocks a second). */
+    private static final double SLIDE_MAX_SPEED = 3.6;
     /** Fastest a slam-fed slide may go, in blocks per tick. */
-    private static final double SLAM_SLIDE_MAX = 4.0;
+    private static final double SLAM_SLIDE_MAX = SLIDE_MAX_SPEED;
+    /** Extra horizontal speed a Super Slide Jump gets over a normal slide jump. */
+    private static final double SUPER_SLIDE_MULT = 1.15;
+    /** Ticks after letting go of slide in which a jump is a Super Slide Jump (1-3 frames). */
+    private static final int SLIDE_RELEASE_TICKS = 3;
+    /** Ground friction that pulls excess slide speed back down toward the base slide speed. */
+    private static final double SLIDE_FRICTION = 0.025;
+    /** How soon after leaving the ground a slide press becomes an airborne dive instead of a slam. */
+    private static final int DIVE_WINDOW_TICKS = 4;
+    /** Ticks the slam key must stay held after touching down for a Power Slam shockwave (0.1s). */
+    private static final int POWER_SLAM_HOLD_TICKS = 2;
     /** A fall shorter than this is a step, not a landing worth a sound. */
     private static final double LANDING_SOUND_FALL = 0.35;
-    /** How fast the strafe keys nudge a slide sideways, in blocks per tick. */
-    private static final double SLIDE_STRAFE_SPEED = 0.12;
-    /** How fast the player can drift while slamming, in blocks per tick. */
-    private static final double SLAM_AIR_SPEED = 0.10;
+    /** How fast the strafe keys nudge a slide sideways, in blocks per tick (5 blocks a second). */
+    private static final double SLIDE_STRAFE_SPEED = 0.25;
+    /** How fast the player can drift while slamming, in blocks per tick (0.48 blocks a second). */
+    private static final double SLAM_AIR_SPEED = 0.024;
     /** A slide starts when the ground is this close below the feet (half a block). */
     private static final double SLIDE_GROUND_REACH = 0.5;
     /** A jump pressed while sliding still works if it comes this soon after leaving the ground (5 ticks). */
     private static final int SLIDE_JUMP_BUFFER_TICKS = 5;
     /** How long a jump press waits to bounce off a mob hit by a slam (5 ticks = 0.25 seconds). */
     private static final int SLAM_BOUNCE_BUFFER_TICKS = 5;
+    /** How much of the last slam jump's height each chained slam jump keeps. */
+    private static final double SLAM_CARRY_RETENTION = 0.8;
+    /** Damage growth for every tick spent in the slam state (5% per tick, not 25%). */
+    private static final double SLAM_DAMAGE_PER_TICK = 0.05;
 
     private static LoopSound slideLoop;
     private static LoopSound wallSlideLoop;
@@ -93,12 +111,18 @@ public final class ClientMovement {
     private static boolean slamming;
     private static int slamCharge;
     private static int slamWindow;
-    /** A slam landed with crouch still held; sliding again needs a fresh press. */
-    private static boolean slideNeedsRepress;
     /** True while the dash is holding gravity off, so nothing else can leave it off. */
     private static boolean gravityHeld;
     /** Wall jumps taken during the current slam, each one worth a storage multiplier. */
     private static int slamStorageStacks;
+    /** Multiplier of the last slam jump, so chained slam jumps keep part of its height. */
+    private static double slamCarriedMultiplier;
+    /** Height of the last slam storage jump, the ceiling for slam jumps chained after it. */
+    private static double slamStorageCapMultiplier;
+    /** Damage multiplier of the last slam, so chained slams carry damage scaling too. */
+    private static double slamCarriedDamageMultiplier;
+    /** Damage ceiling after a storage jump, matching slamStorageCapMultiplier. */
+    private static double slamDamageStorageCapMultiplier;
     /** Ticks left in which a jump still takes the height a slam-fed slide is carrying. */
     private static int slideSlamTicks;
     /** That height, in blocks. */
@@ -124,6 +148,18 @@ public final class ClientMovement {
     private static int slamJumpBufferTicks;
     /** Ticks after a slam hits a mob in which jump still bounces off its top. */
     private static int slamMobBounceTicks;
+    /** Ticks until a pending Power Slam shockwave fires, and the charge it carries. */
+    private static int powerSlamTicks;
+    private static int powerSlamCharge;
+    private static float powerSlamDamageMultiplier;
+    /** True while the slam key has stayed held since the slam began. */
+    private static boolean slamPowerEligible;
+    /** Airborne ticks since leaving the ground, used to spot a jump-then-slide dive. */
+    private static int ticksSinceAir;
+    /** Ticks left for a Super Slide Jump after letting go of slide. */
+    private static int slideReleaseTicks;
+    private static Vec3 slideReleaseDir = Vec3.ZERO;
+    private static double slideReleaseSpeed;
 
     private ClientMovement() {
     }
@@ -186,13 +222,19 @@ public final class ClientMovement {
             dashCharges = config.maxDashes;
         }
         outOfDashCued = false;
-        recharge(config);
+        recharge(config, minecraft, player);
 
         if (wallJumpCooldown > 0) {
             wallJumpCooldown--;
         }
         if (slamWindow > 0) {
             slamWindow--;
+            if (slamWindow == 0) {
+                slamCarriedMultiplier = 0.0;
+                slamStorageCapMultiplier = 0.0;
+                slamCarriedDamageMultiplier = 0.0;
+                slamDamageStorageCapMultiplier = 0.0;
+            }
         }
         if (dashMomentumTicks > 0) {
             dashMomentumTicks--;
@@ -218,10 +260,18 @@ public final class ClientMovement {
         if (slamMobBounceTicks > 0) {
             slamMobBounceTicks--;
         }
+        if (slideReleaseTicks > 0) {
+            slideReleaseTicks--;
+        }
         wallJumpedThisTick = false;
         slideJumpedThisTick = false;
 
         boolean onGround = player.onGround();
+        if (onGround) {
+            ticksSinceAir = 0;
+        } else {
+            ticksSinceAir++;
+        }
         boolean sneaking = player.input.shiftKeyDown;
         boolean slamPressed = sneaking && !sneakWasDown;
         boolean jumpDown = minecraft.options.keyJump.isDown();
@@ -236,6 +286,12 @@ public final class ClientMovement {
         if (onGround && !wasOnGround) {
             if (!slamming && slamCharge > 0) {
                 slamWindow = config.slamJumpWindowTicks;
+            } else if (!slamming && !slamJumpReady()) {
+                // A normal landing without a banked slam ends the slam jump chain.
+                slamCarriedMultiplier = 0.0;
+                slamStorageCapMultiplier = 0.0;
+                slamCarriedDamageMultiplier = 0.0;
+                slamDamageStorageCapMultiplier = 0.0;
             }
             // A slam has its own, heavier landing sound; everything else lands on "Landing".
             if (!slamming && fallSinceAirborne > LANDING_SOUND_FALL) {
@@ -246,20 +302,26 @@ public final class ClientMovement {
         } else if (!onGround) {
             fallSinceAirborne = Math.max(fallSinceAirborne, player.fallDistance);
         }
+
+        // A Power Slam shockwave fires only after the key stays held 0.1s past touch-down.
+        if (powerSlamTicks > 0) {
+            if (!sneaking) {
+                powerSlamTicks = 0;
+                sendSlamImpact(minecraft, player, false, powerSlamCharge, powerSlamDamageMultiplier);
+            } else if (--powerSlamTicks == 0) {
+                sendSlamImpact(minecraft, player, true, powerSlamCharge, powerSlamDamageMultiplier);
+            }
+        }
         // Only drop stored slam height once it is really spent: a slam that lands in this
         // very tick still has to bank its charge and hit for it.
         if (onGround && !slamming && !slamJumpReady() && slamCharge > 0) {
             slamCharge = 0;
         }
-        // Landing a slam with crouch still held must not roll into a slide on the held key:
-        // the slide needs a fresh press, which can be the very next one after touching down.
-        if (!sneaking) {
-            slideNeedsRepress = false;
-        }
-
         if (!canMove) {
             sliding = false;
             dashTicks = 0;
+            slamming = false;
+            powerSlamTicks = 0;
             holdGravity(player, false);
             syncSlide(minecraft, player);
             stopLoops(minecraft);
@@ -295,6 +357,33 @@ public final class ClientMovement {
             // Checked against the ground from before the tick: a jump already lifted the
             // player, so onGround is false by the time this runs on that very tick.
             boolean jumped = wasOnGround && vertical > 0.02;
+            // A fresh crouch press on a grounded dash leaves the dash into a slide at once,
+            // carrying the dash speed into it. The press is never swallowed by the dash.
+            boolean slideOut = !jumped && slamPressed && config.slideEnabled
+                    && (onGround || withinSlideGroundReach(player));
+            if (slideOut) {
+                dashTicks = 0;
+                dashMomentumTicks = 0;
+                slideReleaseTicks = 0;
+                holdGravity(player, false);
+                Vec3 input = movementInput(player);
+                slideDir = input.lengthSqr() > 1.0E-4 ? input : dashDir;
+                slideSpeed = Math.min(SLIDE_MAX_SPEED,
+                        Math.max(Math.max(player.getDeltaMovement().horizontalDistance(),
+                                config.dashSpeed), config.slideSpeed));
+                if (slamJumpReady()) {
+                    double multiplier = slamMultiplier(config);
+                    double damageMultiplier = slamDamageMultiplier(config);
+                    slideSlamHeight = config.slamJumpHeight * multiplier;
+                    slideSlamTicks = slamWindow;
+                    recordSlamJump(multiplier, damageMultiplier);
+                }
+                sliding = true;
+                slideJumpBufferTicks = jumpPressed ? SLIDE_JUMP_BUFFER_TICKS : 0;
+                player.setDeltaMovement(slideDir.x * slideSpeed, 0.0, slideDir.z * slideSpeed);
+                player.fallDistance = 0.0f;
+                stopLoops(minecraft);
+            } else {
             if (!jumped) {
                 // A hair of downward movement keeps the ground contact alive. With a flat
                 // zero the game reports you as airborne, which silently blocks jumping -
@@ -333,6 +422,7 @@ public final class ClientMovement {
                 holdGravity(player, false);
             }
             stopLoops(minecraft);
+            }
         } else {
             Direction wall = findWall(player);
             boolean mobBouncedThisTick = false;
@@ -340,15 +430,28 @@ public final class ClientMovement {
             // Slam: pressing crouch in the air starts it and it stays on until you land.
             // The downward force is applied once, on that press. Nothing keeps pushing you
             // down afterwards, so a wall jump during a slam keeps the height it gives you
-            // while the slam state carries on and keeps banking charge.
+            // while the slam state carries on and keeps banking charge. A slide pressed just
+            // after a jump while moving is an airborne dive instead.
             if (config.slamEnabled && !onGround && slamPressed && !sliding && !slamming) {
-                slamming = true;
-                slamStorageStacks = 0;
-                slamJumpBufferTicks = 0;
-                slamMobBounceTicks = 0;
-                // A slam drops all horizontal speed at once; only the slow air drift below remains.
-                player.setDeltaMovement(0.0, -config.slamSpeed, 0.0);
-                player.fallDistance = 0.0f;
+                if (canStartDive(player, config)) {
+                    startDive(player, config);
+                } else {
+                    slamming = true;
+                    slamPowerEligible = true;
+                    slamCharge = 0;
+                    slamStorageStacks = 0;
+                    slamJumpBufferTicks = 0;
+                    slamMobBounceTicks = 0;
+                    powerSlamTicks = 0;
+                    slideReleaseTicks = 0;
+                    // A slam kills all horizontal and upward speed at once, like a down-dash.
+                    player.setDeltaMovement(0.0, -config.slamSpeed, 0.0);
+                    player.fallDistance = 0.0f;
+                }
+            }
+            // Letting go of the key in mid-air cancels the shockwave for this slam.
+            if (slamming && !sneaking) {
+                slamPowerEligible = false;
             }
             if (slamming && jumpPressed) {
                 slamJumpBufferTicks = SLAM_BOUNCE_BUFFER_TICKS;
@@ -363,20 +466,35 @@ public final class ClientMovement {
                 } else if (onGround || landedOnMob) {
                     // The slam ends the instant it hits the ground or lands on a mob: the
                     // dive is dropped, no downward force is left over, and the impact hits
-                    // what is around it.
+                    // what is around it. Holding slide through touch-down keeps the slam's
+                    // power for a Power Slam and turns straight into a slam-fed slide.
+                    boolean power = sneaking && slamPowerEligible;
+                    int charge = slamCharge;
                     slamming = false;
+                    slamPowerEligible = false;
                     slamWindow = config.slamJumpWindowTicks;
-                    slideNeedsRepress = sneaking;
+                    if (landedOnMob) {
+                        wallJumps = 0;
+                    }
                     player.setDeltaMovement(player.getDeltaMovement().x, 0.0, player.getDeltaMovement().z);
                     player.fallDistance = 0.0f;
                     slamLoop.stop(minecraft);
                     play(minecraft, player, ModSounds.SLAM_LAND.get(), 1.0f);
-                    sendSlamImpact(minecraft, player);
+                    float slamDamage = (float) slamDamageMultiplier(config);
+                    if (power) {
+                        powerSlamTicks = POWER_SLAM_HOLD_TICKS;
+                        powerSlamCharge = charge;
+                        powerSlamDamageMultiplier = slamDamage;
+                    } else {
+                        sendSlamImpact(minecraft, player, false, charge, slamDamage);
+                    }
                     slamMobBounceTicks = landedOnMob ? SLAM_BOUNCE_BUFFER_TICKS : 0;
                     slamJumpBufferTicks = 0;
                 } else {
                     player.fallDistance = 0.0f;
-                    if (slamCharge < config.slamChargeMaxTicks) {
+                    // The charge keeps growing for the whole fall: the jump multiplier has its
+                    // own cap, while the shockwave launch scales with no upper limit.
+                    if (slamCharge < 1_000_000) {
                         slamCharge++;
                     }
                 }
@@ -421,47 +539,64 @@ public final class ClientMovement {
                     sliding = false;
                     slideJumpBufferTicks = 0;
                     slideJumpedThisTick = true;
-                    // The slide is over for good: crouch has to come back up before another slide.
-                    slideNeedsRepress = true;
+                    slideReleaseTicks = 0;
                 } else if (!sneaking || player.horizontalCollision || !config.slideEnabled) {
+                    if (!sneaking && !player.horizontalCollision && onGround && slideSpeed > 0.05) {
+                        // Letting go of slide remembers its momentum for a Super Slide Jump.
+                        slideReleaseTicks = SLIDE_RELEASE_TICKS;
+                        slideReleaseDir = slideDir;
+                        slideReleaseSpeed = slideSpeed;
+                    }
                     sliding = false;
                     slideJumpBufferTicks = 0;
                 } else {
                     // A slide is not tied to the ground: off a ledge it keeps its speed and
-                    // carries on through the air. Over water it skips off the surface instead
-                    // of sinking, one bounce per dip.
+                    // carries on through the air. Over a liquid surface it skims across at full
+                    // speed, but once fully submerged it no longer bounces upward.
                     double vertical = player.getDeltaMovement().y;
-                    boolean bounce = config.slideBouncesOnWater && player.isInWater() && vertical < 0.02;
+                    boolean skim = config.slideBouncesOnWater && atWaterSurface(player) && vertical < 0.02;
                     Vec3 lateral = slideStrafe(player);
-                    player.setDeltaMovement(slideDir.x * slideSpeed + lateral.x,
-                            bounce ? WATER_BOUNCE : vertical,
-                            slideDir.z * slideSpeed + lateral.z);
-                    if (onGround || bounce) {
+                    // Ground friction slowly bleeds any speed above the base slide speed away.
+                    if (onGround && slideSpeed > config.slideSpeed) {
+                        slideSpeed = Math.max(config.slideSpeed, slideSpeed - SLIDE_FRICTION);
+                    }
+                    double vx = slideDir.x * slideSpeed + lateral.x;
+                    double vz = slideDir.z * slideSpeed + lateral.z;
+                    double total = Math.hypot(vx, vz);
+                    if (total > SLIDE_MAX_SPEED) {
+                        vx *= SLIDE_MAX_SPEED / total;
+                        vz *= SLIDE_MAX_SPEED / total;
+                    }
+                    // Holding the water gravity as the vertical speed cancels the pull exactly, so
+                    // the slide skims along the surface without bobbing up or sinking.
+                    player.setDeltaMovement(vx, skim ? config.waterGravity : vertical, vz);
+                    if (onGround || skim) {
                         player.fallDistance = 0.0f;
                     }
                 }
-            } else if (withinSlideGroundReach(player) && sneaking && !slideNeedsRepress && !slamming
-                    && config.slideEnabled) {
+            } else if (withinSlideGroundReach(player) && slamPressed && config.slideEnabled) {
                 // Slides start from a standstill too: with no movement keys held you slide
-                // the way you are facing. A slide straight after a slam needs a fresh press,
-                // never the crouch that slammed, but it may be pressed the moment you land and
-                // that is what keeps the slam's speed.
+                // the way you are facing. A slide always needs a fresh crouch press: holding
+                // the key through a slam landing or a jump cannot start one by itself.
                 Vec3 input = movementInput(player);
                 slideDir = input.lengthSqr() > 1.0E-4 ? input : facing(player);
-                slideSpeed = Math.max(player.getDeltaMovement().horizontalDistance(), config.slideSpeed);
+                slideSpeed = Math.min(SLIDE_MAX_SPEED,
+                        Math.max(player.getDeltaMovement().horizontalDistance(), config.slideSpeed));
+                // A slide started out of a dash carries the dash speed for one stamina bar.
+                dashMomentumTicks = 0;
+                slideReleaseTicks = 0;
                 // A slam that feeds a slide spends its multiplier on the slide's speed instead
                 // of the next jump's height. Both live out the rest of the slam window, so a jump
                 // pressed after the slide still takes the height, and 0.9 seconds after landing
                 // the multiplier is gone either way.
                 if (slamJumpReady()) {
                     double multiplier = slamMultiplier(config);
+                    double damageMultiplier = slamDamageMultiplier(config);
                     double slammed = config.slideSpeed * (1.0 + (multiplier - 1.0) * SLAM_SLIDE_SCALE);
                     slideSpeed = Math.max(slideSpeed, Math.min(slammed, SLAM_SLIDE_MAX));
                     slideSlamHeight = config.slamJumpHeight * multiplier;
                     slideSlamTicks = slamWindow;
-                    slamCharge = 0;
-                    slamWindow = 0;
-                    slamStorageStacks = 0;
+                    recordSlamJump(multiplier, damageMultiplier);
                 }
                 if (jumpPressed) {
                     // Crouch and jump pressed together: start the slide and throw it straight
@@ -472,7 +607,7 @@ public final class ClientMovement {
                     sliding = false;
                     slideJumpBufferTicks = 0;
                     slideJumpedThisTick = true;
-                    slideNeedsRepress = true;
+                    slideReleaseTicks = 0;
                 } else {
                     sliding = true;
                     player.setDeltaMovement(slideDir.x * slideSpeed, player.getDeltaMovement().y, slideDir.z * slideSpeed);
@@ -577,10 +712,10 @@ public final class ClientMovement {
         double vy = Math.max(player.getDeltaMovement().y, VANILLA_JUMP) * config.jumpBoost;
 
         if (slamJumpReady()) {
-            vy = Math.max(vy, velocityForHeight(config.slamJumpHeight * slamMultiplier(config)));
-            slamCharge = 0;
-            slamWindow = 0;
-            slamStorageStacks = 0;
+            double multiplier = slamMultiplier(config);
+            double damageMultiplier = slamDamageMultiplier(config);
+            vy = Math.max(vy, velocityForHeight(config.slamJumpHeight * multiplier));
+            recordSlamJump(multiplier, damageMultiplier);
         }
 
         // Jumping right after a slam-fed slide still takes the height the slide was carrying.
@@ -588,6 +723,14 @@ public final class ClientMovement {
             vy = Math.max(vy, velocityForHeight(slideSlamHeight));
             slideSlamTicks = 0;
             slideSlamHeight = 0.0;
+        }
+
+        // Super Slide Jump: jumping within 1-3 frames of letting go of slide bursts forward
+        // faster than a normal slide jump.
+        if (slideReleaseTicks > 0 && slideReleaseSpeed > 0.05) {
+            vx = slideReleaseDir.x * slideReleaseSpeed * config.slideJumpBoost * SUPER_SLIDE_MULT;
+            vz = slideReleaseDir.z * slideReleaseSpeed * config.slideJumpBoost * SUPER_SLIDE_MULT;
+            slideReleaseTicks = 0;
         }
 
         Vec3 momentum = new Vec3(vx, 0.0, vz);
@@ -739,20 +882,30 @@ public final class ClientMovement {
     private static void bounceOffSlamMob(Minecraft minecraft, LocalPlayer player,
             MovementConfig config, boolean sendImpact) {
         double multiplier = slamMultiplier(config);
+        float slamDamage = (float) slamDamageMultiplier(config);
         double bounce = Math.max(velocityForHeight(config.slamJumpHeight * multiplier),
                 VANILLA_JUMP * config.jumpBoost);
         Vec3 velocity = player.getDeltaMovement();
+        boolean sneaking = player.input.shiftKeyDown;
+        int charge = slamCharge;
+        boolean power = sneaking && slamPowerEligible;
 
         slamming = false;
-        slideNeedsRepress = player.input.shiftKeyDown;
+        slamPowerEligible = false;
+        // Enemy step reset: landing a slam on a mob refreshes your wall-jump count.
+        wallJumps = 0;
         if (sendImpact) {
-            sendSlamImpact(minecraft, player);
+            if (power) {
+                powerSlamTicks = POWER_SLAM_HOLD_TICKS;
+                powerSlamCharge = charge;
+                powerSlamDamageMultiplier = slamDamage;
+            } else {
+                sendSlamImpact(minecraft, player, false, charge, slamDamage);
+            }
         }
         player.setDeltaMovement(velocity.x, bounce, velocity.z);
         player.fallDistance = 0.0f;
-        slamCharge = 0;
-        slamWindow = 0;
-        slamStorageStacks = 0;
+        recordSlamJump(multiplier, slamDamage);
         if (slamLoop != null) {
             slamLoop.stop(minecraft);
         }
@@ -783,6 +936,10 @@ public final class ClientMovement {
             slamCharge = 0;
             slamWindow = 0;
             slamStorageStacks = 0;
+            slamCarriedMultiplier = 0.0;
+            slamStorageCapMultiplier = 0.0;
+            slamCarriedDamageMultiplier = 0.0;
+            slamDamageStorageCapMultiplier = 0.0;
             slamJumpBufferTicks = 0;
             slamMobBounceTicks = 0;
             slideSlamTicks = 0;
@@ -805,22 +962,114 @@ public final class ClientMovement {
         windBurstTicks = 4;
     }
 
-    private static void sendSlamImpact(Minecraft minecraft, LocalPlayer player) {
+    private static void sendSlamImpact(Minecraft minecraft, LocalPlayer player, boolean power,
+            int chargeTicks, float damageMultiplier) {
         ClientPacketListener connection = minecraft.getConnection();
         if (connection == null || !connection.hasChannel(SlamImpactPayload.TYPE)) {
             return;
         }
-        PacketDistributor.sendToServer(new SlamImpactPayload(slamCharge));
+        PacketDistributor.sendToServer(new SlamImpactPayload(chargeTicks, power, damageMultiplier));
     }
 
     /**
-     * The slam jump's multiplier: its base, plus everything the slam charged, with every wall jump
-     * taken during the slam stacking the storage multiplier on top.
+     * The slam jump's multiplier. Every tick spent in the slam state adds a percentage of the base
+     * multiplier, so a longer fall (including a wall-jump slam storage) gives a higher jump. Every
+     * wall jump taken during the slam stacks the storage multiplier on top. A chained slam jump
+     * keeps most of the height of the last one, and after a storage jump it never rises past that
+     * storage jump's height unless this slam adds new wall-jump storage of its own.
      */
     private static double slamMultiplier(MovementConfig config) {
-        double multiplier = Math.min(config.slamJumpMaxMultiplier,
-                config.slamJumpBaseMultiplier + slamCharge * config.slamJumpPerTick);
-        return multiplier * Math.pow(config.slamWallJumpMultiplier, slamStorageStacks);
+        double timeMultiplier = Math.min(config.slamJumpMaxMultiplier,
+                config.slamJumpBaseMultiplier * (1.0 + slamCharge * config.slamJumpPerTick));
+        double fresh = timeMultiplier * Math.pow(config.slamWallJumpMultiplier, slamStorageStacks);
+        if (slamCarriedMultiplier <= 0.0) {
+            return fresh;
+        }
+        double chained = Math.max(fresh, slamCarriedMultiplier * SLAM_CARRY_RETENTION);
+        if (slamStorageCapMultiplier > 0.0 && slamStorageStacks == 0) {
+            chained = Math.min(chained, slamStorageCapMultiplier);
+        }
+        return chained;
+    }
+
+    /**
+     * The slam's damage multiplier: the same shape as the slam jump height multiplier (base, cap,
+     * wall-jump storage stacks, 80% chain carry and storage ceiling) but only 5% per tick.
+     */
+    private static double slamDamageMultiplier(MovementConfig config) {
+        double timeMultiplier = Math.min(config.slamJumpMaxMultiplier,
+                config.slamJumpBaseMultiplier * (1.0 + slamCharge * SLAM_DAMAGE_PER_TICK));
+        double fresh = timeMultiplier * Math.pow(config.slamWallJumpMultiplier, slamStorageStacks);
+        if (slamCarriedDamageMultiplier <= 0.0) {
+            return fresh;
+        }
+        double chained = Math.max(fresh, slamCarriedDamageMultiplier * SLAM_CARRY_RETENTION);
+        if (slamDamageStorageCapMultiplier > 0.0 && slamStorageStacks == 0) {
+            chained = Math.min(chained, slamDamageStorageCapMultiplier);
+        }
+        return chained;
+    }
+
+    /** Stores the height and damage multiplier of the slam jump just spent and clears the charge. */
+    private static void recordSlamJump(double multiplier, double damageMultiplier) {
+        slamCarriedMultiplier = multiplier;
+        slamCarriedDamageMultiplier = damageMultiplier;
+        if (slamStorageStacks > 0) {
+            slamStorageCapMultiplier = multiplier;
+            slamDamageStorageCapMultiplier = damageMultiplier;
+        }
+        slamCharge = 0;
+        slamWindow = 0;
+        slamStorageStacks = 0;
+    }
+
+    /** True when the player is at the water surface, not submerged deep under it. */
+    private static boolean atWaterSurface(LocalPlayer player) {
+        if (!player.isInWater()) {
+            return false;
+        }
+        // Head under water is submerged: no skimming, so the slide sinks normally.
+        if (player.level().getFluidState(BlockPos.containing(player.getEyePosition()))
+                .is(FluidTags.WATER)) {
+            return false;
+        }
+        BlockPos feet = player.blockPosition();
+        FluidState fluid = player.level().getFluidState(feet);
+        if (!fluid.is(FluidTags.WATER)) {
+            // In a water column the feet block may be empty while the body is in water.
+            feet = player.blockPosition().below();
+            fluid = player.level().getFluidState(feet);
+            if (!fluid.is(FluidTags.WATER)) {
+                return false;
+            }
+        }
+        double surface = feet.getY() + fluid.getHeight(player.level(), feet);
+        return player.getY() >= surface - WATER_SURFACE_DEPTH;
+    }
+
+    /** True when a slide press just after a moving jump should be an airborne dive. */
+    private static boolean canStartDive(LocalPlayer player, MovementConfig config) {
+        if (ticksSinceAir > DIVE_WINDOW_TICKS) {
+            return false;
+        }
+        double horizontal = player.getDeltaMovement().horizontalDistance();
+        double walk = config.walkSpeedMultiplier * VANILLA_WALK_PER_TICK;
+        return horizontal > Math.max(0.05, walk * 0.8);
+    }
+
+    /** Launches into an airborne dive: smaller slide pose, momentum kept, normal gravity. */
+    private static void startDive(LocalPlayer player, MovementConfig config) {
+        Vec3 velocity = player.getDeltaMovement();
+        Vec3 flat = new Vec3(velocity.x, 0.0, velocity.z);
+        slideDir = flat.lengthSqr() > 1.0E-4 ? flat.normalize() : facing(player);
+        slideSpeed = Math.min(SLIDE_MAX_SPEED, Math.max(flat.length(), config.slideSpeed));
+        sliding = true;
+        slideJumpBufferTicks = 0;
+        dashMomentumTicks = 0;
+        slideReleaseTicks = 0;
+        player.setDeltaMovement(slideDir.x * slideSpeed, Math.min(velocity.y, 0.0),
+                slideDir.z * slideSpeed);
+        player.fallDistance = 0.0f;
     }
 
     /**
@@ -892,6 +1141,9 @@ public final class ClientMovement {
         slideJumpBufferTicks = 0;
         slideJumpedThisTick = false;
         slamming = false;
+        slamPowerEligible = false;
+        powerSlamTicks = 0;
+        slideReleaseTicks = 0;
         slamJumpBufferTicks = 0;
         slamMobBounceTicks = 0;
         play(minecraft, player, ModSounds.DASH.get(), 1.0f);
@@ -923,7 +1175,11 @@ public final class ClientMovement {
         }
     }
 
-    private static void recharge(MovementConfig config) {
+    private static void recharge(MovementConfig config, Minecraft minecraft, LocalPlayer player) {
+        // A paused singleplayer game must not refill dashes or play refill sounds.
+        if (minecraft.isPaused()) {
+            return;
+        }
         if (dashCharges >= config.maxDashes) {
             dashCharges = config.maxDashes;
             rechargeTimer = 0;
@@ -937,7 +1193,21 @@ public final class ClientMovement {
         if (rechargeTimer >= config.dashRechargeTicks) {
             rechargeTimer = 0;
             dashCharges++;
+            // The refill sound plays at the moment a bar becomes full, never while it fills.
+            // First bar: sound 1. Last bar: sound 3. Every bar in between: sound 2.
+            play(minecraft, player, dashRefillSound(dashCharges, config.maxDashes), 1.0f);
         }
+    }
+
+    /** Which dash bar refill sound a charge count plays: 1 first, 3 last, 2 in between. */
+    private static SoundEvent dashRefillSound(int filled, int maxDashes) {
+        if (filled >= maxDashes) {
+            return ModSounds.DASH_REFILL_3.get();
+        }
+        if (filled <= 1) {
+            return ModSounds.DASH_REFILL_1.get();
+        }
+        return ModSounds.DASH_REFILL_2.get();
     }
 
     private static void playJump(Minecraft minecraft, LocalPlayer player, MovementConfig config) {
@@ -1069,7 +1339,10 @@ public final class ClientMovement {
         slamCharge = 0;
         slamWindow = 0;
         slamStorageStacks = 0;
-        slideNeedsRepress = false;
+        slamCarriedMultiplier = 0.0;
+        slamStorageCapMultiplier = 0.0;
+        slamCarriedDamageMultiplier = 0.0;
+        slamDamageStorageCapMultiplier = 0.0;
         slideSlamTicks = 0;
         slideSlamHeight = 0.0;
         wallPushTicks = 0;
@@ -1082,6 +1355,14 @@ public final class ClientMovement {
         windBurstTicks = 0;
         slamJumpBufferTicks = 0;
         slamMobBounceTicks = 0;
+        powerSlamTicks = 0;
+        powerSlamCharge = 0;
+        powerSlamDamageMultiplier = 0.0f;
+        slamPowerEligible = false;
+        ticksSinceAir = 0;
+        slideReleaseTicks = 0;
+        slideReleaseDir = Vec3.ZERO;
+        slideReleaseSpeed = 0.0;
         stopLoops(minecraft);
     }
 }

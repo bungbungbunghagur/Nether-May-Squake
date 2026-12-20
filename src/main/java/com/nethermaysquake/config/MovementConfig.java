@@ -27,7 +27,7 @@ public final class MovementConfig {
 	/** On by default: nothing outruns the cap unless you turn it off. */
 	public boolean speedCapEnabled = true;
 	/** Horizontal speed limit, in blocks a second, when the cap is on. */
-	public double speedCap = 30.0;
+	public double speedCap = 72.0;
 
 	// Dash
 	public boolean dashEnabled = true;
@@ -45,7 +45,7 @@ public final class MovementConfig {
 
 	// Slide
 	public boolean slideEnabled = true;
-	public double slideSpeed = 0.9;
+	public double slideSpeed = 1.2;
 	public double slideJumpBoost = 1.25;
 
 	// Wall jumping
@@ -63,16 +63,13 @@ public final class MovementConfig {
 	/** Height in blocks of a slam jump before any multiplier; everything scales this. */
 	public double slamJumpHeight = 2.0;
 	/** Minimum slam jump multiplier, before any time spent in the slam. */
-	public double slamJumpBaseMultiplier = 6.0;
-	/** Extra multiplier for every tick spent in the slam: the longer the slam, the higher. */
-	public double slamJumpPerTick = 0.03;
-	public double slamJumpMaxMultiplier = 12.0;
+	public double slamJumpBaseMultiplier = 2.0;
+	/** Extra percentage of the base multiplier for every tick in the slam state: the longer the fall, the higher. */
+	public double slamJumpPerTick = 0.25;
+	public double slamJumpMaxMultiplier = 8.0;
 	/** Every wall jump taken while slamming multiplies the slam storage by this. */
 	public double slamWallJumpMultiplier = 3.5;
 	public int slamChargeMaxTicks = 200;
-	public double slamDamage = 6.0;
-	public double slamDamagePerTick = 0.05;
-	public double slamDamageMax = 14.0;
 	public double slamImpactRadius = 2.5;
 	public double slamImpactHeight = 1.5;
 
@@ -82,8 +79,6 @@ public final class MovementConfig {
 	public boolean disableNaturalRegen = true;
 	public boolean bloodHealEnabled = true;
 	public double bloodHealRadius = 2.0;
-	public double bloodHealMultiplier = 0.35;
-	public double bloodHealMax = 4.0;
 
 	// Water
 	public boolean removeWaterPhysics = true;
@@ -99,11 +94,26 @@ public final class MovementConfig {
 	// HUD
 	public boolean hideHungerBar = true;
 	public boolean ultrakillHud = true;
+	/** Draw the vanilla Minecraft hotbar while the ULTRAKILL HUD is on. Off by default. */
+	public boolean showVanillaHotbar = false;
 	public boolean showCrosshairDashBars = true;
 	/** Quake's centred viewmodel: the main hand is drawn in the middle of the screen. */
 	public boolean centerMainHand = false;
+	/** Draw the ULTRAKILL HUD over the first-person hands and items. Off keeps the hands in front. */
+	public boolean hudAlwaysOnTop = false;
 	/** Speedometer above the health HUD, in blocks per second. Off by default. */
 	public boolean speedometer = false;
+	/** ULTRAKILL HUD health bar color, as a #RRGGBB hex code and as parsed ARGB. */
+	public String healthColorHex = "#FF1010";
+	public int healthColor = 0xFFFF1010;
+	/** ULTRAKILL HUD dash bar color, as a #RRGGBB hex code and as parsed ARGB. */
+	public String dashColorHex = "#3C9BFF";
+	public int dashColor = 0xFF3C9BFF;
+
+	/** Default health bar fill, red. */
+	public static final int DEFAULT_HEALTH_COLOR = 0xFFFF1010;
+	/** Default dash bar fill, blue. */
+	public static final int DEFAULT_DASH_COLOR = 0xFF3C9BFF;
 
 	private MovementConfig() {
 	}
@@ -160,9 +170,6 @@ public final class MovementConfig {
 		INSTANCE.slamJumpMaxMultiplier = NetherMaySquakeConfig.SLAM_JUMP_MAX_MULTIPLIER.get();
 		INSTANCE.slamWallJumpMultiplier = NetherMaySquakeConfig.SLAM_WALL_JUMP_MULTIPLIER.get();
 		INSTANCE.slamChargeMaxTicks = NetherMaySquakeConfig.SLAM_CHARGE_MAX_TICKS.get();
-		INSTANCE.slamDamage = NetherMaySquakeConfig.SLAM_DAMAGE.get();
-		INSTANCE.slamDamagePerTick = NetherMaySquakeConfig.SLAM_DAMAGE_PER_TICK.get();
-		INSTANCE.slamDamageMax = NetherMaySquakeConfig.SLAM_DAMAGE_MAX.get();
 		INSTANCE.slamImpactRadius = NetherMaySquakeConfig.SLAM_IMPACT_RADIUS.get();
 		INSTANCE.slamImpactHeight = NetherMaySquakeConfig.SLAM_IMPACT_HEIGHT.get();
 
@@ -171,8 +178,6 @@ public final class MovementConfig {
 		INSTANCE.disableNaturalRegen = NetherMaySquakeConfig.DISABLE_NATURAL_REGEN.get();
 		INSTANCE.bloodHealEnabled = NetherMaySquakeConfig.BLOOD_HEAL_ENABLED.get();
 		INSTANCE.bloodHealRadius = NetherMaySquakeConfig.BLOOD_HEAL_RADIUS.get();
-		INSTANCE.bloodHealMultiplier = NetherMaySquakeConfig.BLOOD_HEAL_MULTIPLIER.get();
-		INSTANCE.bloodHealMax = NetherMaySquakeConfig.BLOOD_HEAL_MAX.get();
 
 		INSTANCE.removeWaterPhysics = NetherMaySquakeConfig.REMOVE_WATER_PHYSICS.get();
 		INSTANCE.removeDrowning = NetherMaySquakeConfig.REMOVE_DROWNING.get();
@@ -185,9 +190,13 @@ public final class MovementConfig {
 
 		INSTANCE.hideHungerBar = NetherMaySquakeConfig.HIDE_HUNGER_BAR.get();
 		INSTANCE.ultrakillHud = NetherMaySquakeConfig.ULTRAKILL_HUD.get();
+		INSTANCE.showVanillaHotbar = NetherMaySquakeConfig.SHOW_VANILLA_HOTBAR.get();
 		INSTANCE.showCrosshairDashBars = NetherMaySquakeConfig.SHOW_CROSSHAIR_DASH_BARS.get();
 		INSTANCE.centerMainHand = NetherMaySquakeConfig.CENTER_MAIN_HAND.get();
+		INSTANCE.hudAlwaysOnTop = NetherMaySquakeConfig.HUD_ALWAYS_ON_TOP.get();
 		INSTANCE.speedometer = NetherMaySquakeConfig.SPEEDOMETER.get();
+		INSTANCE.healthColorHex = NetherMaySquakeConfig.HEALTH_COLOR.get();
+		INSTANCE.dashColorHex = NetherMaySquakeConfig.DASH_COLOR.get();
 
 		INSTANCE.sanitize();
 		synced = true;
@@ -237,9 +246,6 @@ public final class MovementConfig {
 		NetherMaySquakeConfig.SLAM_JUMP_MAX_MULTIPLIER.set(INSTANCE.slamJumpMaxMultiplier);
 		NetherMaySquakeConfig.SLAM_WALL_JUMP_MULTIPLIER.set(INSTANCE.slamWallJumpMultiplier);
 		NetherMaySquakeConfig.SLAM_CHARGE_MAX_TICKS.set(INSTANCE.slamChargeMaxTicks);
-		NetherMaySquakeConfig.SLAM_DAMAGE.set(INSTANCE.slamDamage);
-		NetherMaySquakeConfig.SLAM_DAMAGE_PER_TICK.set(INSTANCE.slamDamagePerTick);
-		NetherMaySquakeConfig.SLAM_DAMAGE_MAX.set(INSTANCE.slamDamageMax);
 		NetherMaySquakeConfig.SLAM_IMPACT_RADIUS.set(INSTANCE.slamImpactRadius);
 		NetherMaySquakeConfig.SLAM_IMPACT_HEIGHT.set(INSTANCE.slamImpactHeight);
 
@@ -248,8 +254,6 @@ public final class MovementConfig {
 		NetherMaySquakeConfig.DISABLE_NATURAL_REGEN.set(INSTANCE.disableNaturalRegen);
 		NetherMaySquakeConfig.BLOOD_HEAL_ENABLED.set(INSTANCE.bloodHealEnabled);
 		NetherMaySquakeConfig.BLOOD_HEAL_RADIUS.set(INSTANCE.bloodHealRadius);
-		NetherMaySquakeConfig.BLOOD_HEAL_MULTIPLIER.set(INSTANCE.bloodHealMultiplier);
-		NetherMaySquakeConfig.BLOOD_HEAL_MAX.set(INSTANCE.bloodHealMax);
 
 		NetherMaySquakeConfig.REMOVE_WATER_PHYSICS.set(INSTANCE.removeWaterPhysics);
 		NetherMaySquakeConfig.REMOVE_DROWNING.set(INSTANCE.removeDrowning);
@@ -262,9 +266,13 @@ public final class MovementConfig {
 
 		NetherMaySquakeConfig.HIDE_HUNGER_BAR.set(INSTANCE.hideHungerBar);
 		NetherMaySquakeConfig.ULTRAKILL_HUD.set(INSTANCE.ultrakillHud);
+		NetherMaySquakeConfig.SHOW_VANILLA_HOTBAR.set(INSTANCE.showVanillaHotbar);
 		NetherMaySquakeConfig.SHOW_CROSSHAIR_DASH_BARS.set(INSTANCE.showCrosshairDashBars);
 		NetherMaySquakeConfig.CENTER_MAIN_HAND.set(INSTANCE.centerMainHand);
+		NetherMaySquakeConfig.HUD_ALWAYS_ON_TOP.set(INSTANCE.hudAlwaysOnTop);
 		NetherMaySquakeConfig.SPEEDOMETER.set(INSTANCE.speedometer);
+		NetherMaySquakeConfig.HEALTH_COLOR.set(INSTANCE.healthColorHex);
+		NetherMaySquakeConfig.DASH_COLOR.set(INSTANCE.dashColorHex);
 
 		NetherMaySquakeConfig.save();
 
@@ -298,15 +306,51 @@ public final class MovementConfig {
 		slamJumpWindowTicks = clampInt(slamJumpWindowTicks, 0, 40);
 		slamJumpPerTick = clamp(slamJumpPerTick, 0.0, 0.5);
 		slamChargeMaxTicks = clampInt(slamChargeMaxTicks, 0, 1000);
-		slamDamage = clamp(slamDamage, 0.0, 100.0);
-		slamDamagePerTick = clamp(slamDamagePerTick, 0.0, 1.0);
-		slamDamageMax = clamp(slamDamageMax, 0.0, 200.0);
 		slamImpactRadius = clamp(slamImpactRadius, 0.0, 10.0);
 		slamImpactHeight = clamp(slamImpactHeight, 0.0, 10.0);
 		bloodHealRadius = clamp(bloodHealRadius, 0.0, 16.0);
-		bloodHealMultiplier = clamp(bloodHealMultiplier, 0.0, 5.0);
-		bloodHealMax = clamp(bloodHealMax, 0.0, 40.0);
 		waterGravity = clamp(waterGravity, 0.0, 0.08);
+		healthColorHex = normalizeHex(healthColorHex, "#FF1010");
+		healthColor = parseHexColor(healthColorHex, DEFAULT_HEALTH_COLOR);
+		dashColorHex = normalizeHex(dashColorHex, "#3C9BFF");
+		dashColor = parseHexColor(dashColorHex, DEFAULT_DASH_COLOR);
+	}
+
+	/** Turns a user-written hex code into #RRGGBB, or gives back the fallback when it is not one. */
+	public static String normalizeHex(String value, String fallback) {
+		if (value == null) {
+			return fallback;
+		}
+		String hex = value.trim();
+		if (hex.startsWith("#")) {
+			hex = hex.substring(1);
+		}
+		if (hex.length() == 8) {
+			// Accept an ARGB code by dropping its alpha.
+			hex = hex.substring(2);
+		}
+		if (hex.length() != 6) {
+			return fallback;
+		}
+		for (int i = 0; i < hex.length(); i++) {
+			if (Character.digit(hex.charAt(i), 16) < 0) {
+				return fallback;
+			}
+		}
+		return "#" + hex.toUpperCase(java.util.Locale.ROOT);
+	}
+
+	/** Parses a #RRGGBB hex code into an opaque ARGB color. */
+	public static int parseHexColor(String value, int fallback) {
+		String hex = normalizeHex(value, "");
+		if (hex.isEmpty()) {
+			return fallback;
+		}
+		try {
+			return 0xFF000000 | Integer.parseInt(hex.substring(1), 16);
+		} catch (NumberFormatException ignored) {
+			return fallback;
+		}
 	}
 
 	private static int clampInt(int value, int min, int max) {

@@ -78,5 +78,20 @@
     "sounds": [
       "ultramovement:jarmo_jump"
     ]
+  },
+  "dash_refill_1": {
+    "sounds": [
+      "ultramovement:dash_refill_1"
+    ]
+  },
+  "dash_refill_2": {
+    "sounds": [
+      "ultramovement:dash_refill_2"
+    ]
+  },
+  "dash_refill_3": {
+    "sounds": [
+      "ultramovement:dash_refill_3"
+    ]
   }
 }
