@@ -22,6 +22,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.living.LivingFallEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -60,6 +61,14 @@ public final class SurvivalHandler {
             return;
         }
         DASH_INVULNERABLE_UNTIL.put(player.getUUID(), player.level().getGameTime() + ticks);
+    }
+
+    /** Stops the landing sound, particles and hurt event too, not only the health loss. */
+    @SubscribeEvent
+    public static void onFall(LivingFallEvent event) {
+        if (event.getEntity() instanceof ServerPlayer && MovementConfig.get().disableFallDamage) {
+            event.setCanceled(true);
+        }
     }
 
     @SubscribeEvent

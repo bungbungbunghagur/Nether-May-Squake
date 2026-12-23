@@ -41,7 +41,7 @@ public class LandingEmitter extends AbstractEmitter {
    public void emit(LivingEntity entity, float amount) {
       RandomSource rand = entity.getRandom();
       Map<String, Float> vars = Map.of("fallDist", amount);
-      float ccount = this.count.calculate(vars);
+      float ccount = this.count.calculate(vars) * EmitterManager.bloodMultiplier();
       if (ccount < 1.0F) {
          HitResult hit = entity.level()
             .clip(new ClipContext(entity.position().add(0.0, 0.5, 0.0), entity.position().add(0.0, (double)(-amount), 0.0), Block.COLLIDER, Fluid.NONE, entity));

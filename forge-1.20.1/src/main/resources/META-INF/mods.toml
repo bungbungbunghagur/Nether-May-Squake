@@ -1,0 +1,63 @@
+modLoader = "javafml"
+loaderVersion = "[47,)"
+license = "MIT"
+
+[[mods]]
+modId = "nethermaysquake"
+version = "${mod_version}"
+displayName = "Nether May Squake"
+logoFile = "icon.png"
+authors = "Nether May Squake"
+description = '''
+ULTRAKILL style arms and movement in one mod (Forge 1.20.1 backport).
+
+ULTRA Arms: parry incoming projectiles and melee attacks by throwing your offhand out (works with an empty offhand). Every mob projectile is telegraphed by a parryable icon and a cue sound at the shooter's eye height right before it is fired. The Feedbacker and the Knuckleblaster are both here: give each arm its own punch key (Feedbacker: F, Knuckleblaster: G, Whiplash: R, Dash: Left Shift) or swap between them with a shared key. The Knuckleblaster hits for less and knocks a raised shield open; hold the punch for 0.7s and its fist stays out, then blasts a shockwave that throws projectiles back before the arm reloads. The Whiplash throws a spear that latches on and reels you in, or reels the catch to you.
+
+UltraMovement: dashes with i-frames, infinite slides, wall jumps, slams and blood healing, tuned to ULTRAKILL's movement. Includes the built-in Goop (MIT, Absolutelyaya) blood splatter emitters.
+
+Mace support: install Vanilla Backport (or another 1.20.1 backport that adds a mace) to use the mace speed damage and ULTRAKILL jackhammer wind burst. On 1.20.1 the mace is optional; everything else works without it.
+
+Both halves share one config file (config/nethermaysquake-common.toml) and one settings screen. Cloth Config is optional: install it for the in-game screen, or edit the file by hand.
+'''
+
+[[dependencies.nethermaysquake]]
+modId = "forge"
+mandatory = true
+versionRange = "[47,)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.nethermaysquake]]
+modId = "minecraft"
+mandatory = true
+versionRange = "[1.20.1,1.20.2)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.nethermaysquake]]
+modId = "cloth_config"
+mandatory = false
+versionRange = "[11.0.0,)"
+ordering = "NONE"
+side = "CLIENT"
+
+[[dependencies.nethermaysquake]]
+modId = "vanillabackport"
+mandatory = false
+versionRange = "[0,)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.nethermaysquake]]
+modId = "trickytrials"
+mandatory = false
+versionRange = "[0,)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.nethermaysquake]]
+modId = "tricky_trials"
+mandatory = false
+versionRange = "[0,)"
+ordering = "NONE"
+side = "BOTH"

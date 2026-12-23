@@ -1,0 +1,28 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.ultramovement.mixin",
+	"refmap": "nethermaysquake.refmap.json",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": [
+    "EntityCrouchMixin",
+    "FoodDataMixin",
+    "LivingEntityMixin",
+    "LivingEntityWaterGravityMixin",
+    "PlayerCrouchPoseMixin",
+    "PlayerEdgeGuardMixin",
+    "PlayerHurtSoundMixin",
+    "PlayerWaterMixin",
+    "ServerGamePacketListenerImplMixin",
+    "SlidingPushMixin"
+  ],
+  "client": [
+    "DeathScreenMixin",
+    "EntityMixin",
+    "GuiMixin",
+    "PlayerTravelMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

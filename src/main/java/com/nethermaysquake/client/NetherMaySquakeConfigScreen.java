@@ -132,6 +132,11 @@ public final class NetherMaySquakeConfigScreen {
 				.setTooltip(Component.translatable("ultramovement.config.movement.cap.speed.tooltip"))
 				.setSaveConsumer(v -> cfg.speedCap = v)
 				.build());
+		movement.addEntry(eb.startBooleanToggle(Component.translatable("ultramovement.config.movement.headRoll"), cfg.headRolling)
+				.setDefaultValue(true)
+				.setTooltip(Component.translatable("ultramovement.config.movement.headRoll.tooltip"))
+				.setSaveConsumer(v -> cfg.headRolling = v)
+				.build());
 
 		// ---- Jumping
 		ConfigCategory jump = category(builder, "jump");
@@ -309,6 +314,11 @@ public final class NetherMaySquakeConfigScreen {
 		survival.addEntry(eb.startDoubleField(Component.translatable("ultramovement.config.survival.blood.radius"), cfg.bloodHealRadius)
 				.setDefaultValue(2.0)
 				.setSaveConsumer(v -> cfg.bloodHealRadius = v)
+				.build());
+		survival.addEntry(eb.startIntSlider(Component.translatable("ultramovement.config.survival.blood.intensity"), cfg.bloodIntensity, 0, 100)
+				.setDefaultValue(50)
+				.setTooltip(Component.translatable("ultramovement.config.survival.blood.intensity.tooltip"))
+				.setSaveConsumer(v -> cfg.bloodIntensity = v)
 				.build());
 
 		// ---- Water

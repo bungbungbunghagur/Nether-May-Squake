@@ -1,5 +1,6 @@
 package dev.ultramovement;
 
+import com.nethermaysquake.config.MovementConfig;
 import com.nethermaysquake.goop.client.GoopClient;
 import dev.ultramovement.client.DashIndicatorLayer;
 import dev.ultramovement.client.MaceClient;
@@ -54,7 +55,7 @@ public final class UltraMovementClient {
 	}
 
 	private static void registerKeys(RegisterKeyMappingsEvent event) {
-		dashKey = new KeyMapping("key.ultramovement.dash", GLFW.GLFW_KEY_LEFT_ALT, "category.ultramovement");
+		dashKey = new KeyMapping("key.ultramovement.dash", GLFW.GLFW_KEY_LEFT_SHIFT, "category.ultramovement");
 		event.register(dashKey);
 	}
 
@@ -78,7 +79,8 @@ public final class UltraMovementClient {
 		long now = System.nanoTime();
 		float dt = lastRollNanos == 0L ? 0.016F : Math.min(0.1F, (now - lastRollNanos) / 1.0E9F);
 		lastRollNanos = now;
-		if (player == null || !client.options.getCameraType().isFirstPerson()) {
+		if (player == null || !client.options.getCameraType().isFirstPerson()
+				|| !MovementConfig.get().headRolling) {
 			cameraRoll *= Math.max(0.0F, 1.0F - dt * 10.0F);
 			return;
 		}

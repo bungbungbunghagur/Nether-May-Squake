@@ -193,11 +193,13 @@ public final class OffhandParryClient {
 	}
 
 	private static void registerKeys(RegisterKeyMappingsEvent event) {
-		parryKey = new KeyMapping(PARRY_KEY_NAME, GLFW.GLFW_KEY_G, "key.categories.gameplay");
+		// ULTRAKILL defaults: Feedbacker F, Knuckleblaster G, Whiplash R, Dash Left Shift.
+		// The shared parry key and the swap key stay unbound.
+		parryKey = new KeyMapping(PARRY_KEY_NAME, GLFW.GLFW_KEY_UNKNOWN, "key.categories.gameplay");
 		feedbackerKey = new KeyMapping(FEEDBACKER_KEY_NAME, GLFW.GLFW_KEY_F, "key.categories.gameplay");
-		swapKey = new KeyMapping(SWAP_KEY_NAME, GLFW.GLFW_KEY_V, "key.categories.gameplay");
-		knuckleKey = new KeyMapping(KNUCKLE_KEY_NAME, GLFW.GLFW_KEY_B, "key.categories.gameplay");
-		whiplashKey = new KeyMapping(WHIPLASH_KEY_NAME, GLFW.GLFW_KEY_H, "key.categories.gameplay");
+		swapKey = new KeyMapping(SWAP_KEY_NAME, GLFW.GLFW_KEY_UNKNOWN, "key.categories.gameplay");
+		knuckleKey = new KeyMapping(KNUCKLE_KEY_NAME, GLFW.GLFW_KEY_G, "key.categories.gameplay");
+		whiplashKey = new KeyMapping(WHIPLASH_KEY_NAME, GLFW.GLFW_KEY_R, "key.categories.gameplay");
 		event.register(parryKey);
 		event.register(feedbackerKey);
 		event.register(swapKey);

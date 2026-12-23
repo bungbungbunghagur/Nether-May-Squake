@@ -36,7 +36,7 @@ public final class NetherMaySquakeConfig {
 	public static final ModConfigSpec.BooleanValue WHIPLASH_PLACE_LIGHTS;
 
 	// -------------------------------------------------------------- belowland
-	/** Off by default: keep Belowland's own Ethan and Pheely fights instead of the Prime bosses. */
+	/** On by default: Belowland's Ethan and Pheely fights become the Prime bosses. */
 	public static final ModConfigSpec.BooleanValue BELOWLAND_PRIME_BOSSES;
 
 	// -------------------------------------------------------------- movement
@@ -46,6 +46,8 @@ public final class NetherMaySquakeConfig {
 	public static final ModConfigSpec.DoubleValue STEP_HEIGHT;
 	public static final ModConfigSpec.BooleanValue SPEED_CAP_ENABLED;
 	public static final ModConfigSpec.DoubleValue SPEED_CAP;
+	/** On by default: the camera rolls slightly when the player moves sideways. */
+	public static final ModConfigSpec.BooleanValue HEAD_ROLLING;
 
 	// ------------------------------------------------------------------ dash
 	public static final ModConfigSpec.BooleanValue DASH_ENABLED;
@@ -89,6 +91,8 @@ public final class NetherMaySquakeConfig {
 	public static final ModConfigSpec.BooleanValue DISABLE_NATURAL_REGEN;
 	public static final ModConfigSpec.BooleanValue BLOOD_HEAL_ENABLED;
 	public static final ModConfigSpec.DoubleValue BLOOD_HEAL_RADIUS;
+	/** Blood particle intensity, 0 (off) to 100 (excessive), with 50 as normal. */
+	public static final ModConfigSpec.IntValue BLOOD_INTENSITY;
 
 	// ---------------------------------------------------------------- water
 	public static final ModConfigSpec.BooleanValue REMOVE_WATER_PHYSICS;
@@ -171,9 +175,10 @@ public final class NetherMaySquakeConfig {
 						"On: phase 2 Ethan becomes Ethan Prime, Pheely is summoned as Pheely Prime through",
 						"the iron-bar prison, the /BelowPrimes reset command works, and Tomas keeps his",
 						"one-hit kill.",
-						"Off by default: Belowland fights run as normal, with Ethan and Pheely both at 550 HP",
-						"and 1.5x damage, and Tomas keeps his normal stats. Only shown when Belowland is installed.")
-				.define("primeBosses", false);
+						"Off: Belowland fights run as normal, with Ethan and Pheely both at 550 HP",
+						"and 1.5x damage, and Tomas keeps his normal stats. On by default.",
+						"Only shown when Belowland is installed.")
+				.define("primeBosses", true);
 
 		BUILDER.pop();
 
@@ -209,6 +214,10 @@ public final class NetherMaySquakeConfig {
 				.comment("The speed cap in blocks a second, used only while the cap is on:",
 						"72 is the slide speed limit.")
 				.defineInRange("speedCap", 72.0D, 1.0D, 200.0D);
+
+		HEAD_ROLLING = BUILDER
+				.comment("Roll the camera slightly when you move sideways. On by default.")
+				.define("headRolling", true);
 
 		BUILDER.pop();
 
@@ -372,6 +381,11 @@ public final class NetherMaySquakeConfig {
 				.comment("How close a mob has to be for the hit to heal you, measured between hitboxes.",
 						"Hits within your normal melee reach always count, whatever this is set to.")
 				.defineInRange("bloodHealRadius", 2.0D, 0.0D, 16.0D);
+
+		BLOOD_INTENSITY = BUILDER
+				.comment("How much blood splatter is drawn. 0 turns blood off, 50 is normal, and 100 is",
+						"excessive. High values spawn many particles and can cause lag.")
+				.defineInRange("bloodIntensity", 50, 0, 100);
 
 		BUILDER.pop();
 

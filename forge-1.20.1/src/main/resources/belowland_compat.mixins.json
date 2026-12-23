@@ -1,0 +1,28 @@
+{
+  "required": false,
+  "package": "com.nethermaysquake.compat.mixin",
+	"minVersion": "0.8",
+	"refmap": "nethermaysquake.refmap.json",
+  "compatibilityLevel": "JAVA_17",
+  "plugin": "com.nethermaysquake.compat.BelowlandMixinPlugin",
+  "mixins": [
+    "BelowlandStardialMixin",
+    "BelowlandEthanMixin",
+    "BelowlandTomasMixin",
+    "BelowlandDesolationMixin",
+    "BelowlandBrainMixin",
+    "BelowlandPheelySpawnMixin",
+    "BelowlandPheelyBossMixin",
+    "RangedAttributeAccessor"
+  ],
+  "client": [
+    "BelowlandEthanModelMixin",
+            "BelowlandEthanThemeMixin",
+        "BelowlandEthanRageLoopMixin",
+        "BelowlandPheelyThemeMixin",
+    "SoundInstanceVolumeAccessor"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -28,6 +28,8 @@ public final class MovementConfig {
 	public boolean speedCapEnabled = true;
 	/** Horizontal speed limit, in blocks a second, when the cap is on. */
 	public double speedCap = 72.0;
+	/** Roll the camera slightly when moving sideways. On by default. */
+	public boolean headRolling = true;
 
 	// Dash
 	public boolean dashEnabled = true;
@@ -79,6 +81,8 @@ public final class MovementConfig {
 	public boolean disableNaturalRegen = true;
 	public boolean bloodHealEnabled = true;
 	public double bloodHealRadius = 2.0;
+	/** Blood particle intensity: 0 off, 50 normal, 100 excessive. */
+	public int bloodIntensity = 50;
 
 	// Water
 	public boolean removeWaterPhysics = true;
@@ -140,6 +144,7 @@ public final class MovementConfig {
 		INSTANCE.stepHeight = NetherMaySquakeConfig.STEP_HEIGHT.get();
 		INSTANCE.speedCapEnabled = NetherMaySquakeConfig.SPEED_CAP_ENABLED.get();
 		INSTANCE.speedCap = NetherMaySquakeConfig.SPEED_CAP.get();
+		INSTANCE.headRolling = NetherMaySquakeConfig.HEAD_ROLLING.get();
 
 		INSTANCE.dashEnabled = NetherMaySquakeConfig.DASH_ENABLED.get();
 		INSTANCE.maxDashes = NetherMaySquakeConfig.MAX_DASHES.get();
@@ -178,6 +183,7 @@ public final class MovementConfig {
 		INSTANCE.disableNaturalRegen = NetherMaySquakeConfig.DISABLE_NATURAL_REGEN.get();
 		INSTANCE.bloodHealEnabled = NetherMaySquakeConfig.BLOOD_HEAL_ENABLED.get();
 		INSTANCE.bloodHealRadius = NetherMaySquakeConfig.BLOOD_HEAL_RADIUS.get();
+		INSTANCE.bloodIntensity = NetherMaySquakeConfig.BLOOD_INTENSITY.get();
 
 		INSTANCE.removeWaterPhysics = NetherMaySquakeConfig.REMOVE_WATER_PHYSICS.get();
 		INSTANCE.removeDrowning = NetherMaySquakeConfig.REMOVE_DROWNING.get();
@@ -216,6 +222,7 @@ public final class MovementConfig {
 		NetherMaySquakeConfig.STEP_HEIGHT.set(INSTANCE.stepHeight);
 		NetherMaySquakeConfig.SPEED_CAP_ENABLED.set(INSTANCE.speedCapEnabled);
 		NetherMaySquakeConfig.SPEED_CAP.set(INSTANCE.speedCap);
+		NetherMaySquakeConfig.HEAD_ROLLING.set(INSTANCE.headRolling);
 
 		NetherMaySquakeConfig.DASH_ENABLED.set(INSTANCE.dashEnabled);
 		NetherMaySquakeConfig.MAX_DASHES.set(INSTANCE.maxDashes);
@@ -254,6 +261,7 @@ public final class MovementConfig {
 		NetherMaySquakeConfig.DISABLE_NATURAL_REGEN.set(INSTANCE.disableNaturalRegen);
 		NetherMaySquakeConfig.BLOOD_HEAL_ENABLED.set(INSTANCE.bloodHealEnabled);
 		NetherMaySquakeConfig.BLOOD_HEAL_RADIUS.set(INSTANCE.bloodHealRadius);
+		NetherMaySquakeConfig.BLOOD_INTENSITY.set(INSTANCE.bloodIntensity);
 
 		NetherMaySquakeConfig.REMOVE_WATER_PHYSICS.set(INSTANCE.removeWaterPhysics);
 		NetherMaySquakeConfig.REMOVE_DROWNING.set(INSTANCE.removeDrowning);
@@ -309,6 +317,7 @@ public final class MovementConfig {
 		slamImpactRadius = clamp(slamImpactRadius, 0.0, 10.0);
 		slamImpactHeight = clamp(slamImpactHeight, 0.0, 10.0);
 		bloodHealRadius = clamp(bloodHealRadius, 0.0, 16.0);
+		bloodIntensity = clampInt(bloodIntensity, 0, 100);
 		waterGravity = clamp(waterGravity, 0.0, 0.08);
 		healthColorHex = normalizeHex(healthColorHex, "#FF1010");
 		healthColor = parseHexColor(healthColorHex, DEFAULT_HEALTH_COLOR);

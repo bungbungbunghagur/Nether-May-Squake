@@ -1,0 +1,26 @@
+{
+	"required": true,
+	"package": "com.offhandparry.mixin",
+	"minVersion": "0.8",
+	"refmap": "nethermaysquake.refmap.json",
+	"compatibilityLevel": "JAVA_17",
+	"mixins": [
+		"CreeperMixin",
+		"LivingEntityHurtInvoker",
+		"LivingEntityHurtMixin",
+		"PlayerEntityMixin",
+		"ProjectileEntityMixin",
+		"ServerWorldMixin",
+		"ServerLevelFreezeMixin"
+	],
+	"client": [
+		"CenteredMainHandMixin",
+		"ItemInHandRendererAccess",
+		"LivingEntityRendererAccessor",
+		"MinecraftMixin",
+		"MouseHandlerAccessor"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

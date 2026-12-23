@@ -46,7 +46,7 @@ public class DeathEmitter extends AbstractEmitter {
    public void emit(LivingEntity entity) {
       RandomSource rand = entity.getRandom();
       Map<String, Float> vars = Map.of();
-      float ccount = this.count.calculate(vars);
+      float ccount = this.count.calculate(vars) * EmitterManager.bloodMultiplier();
       if (ccount < 1.0F) {
          HitResult hit = entity.level()
             .clip(new ClipContext(entity.position().add(0.0, 0.5, 0.0), entity.position().add(0.0, -1.0, 0.0), Block.COLLIDER, Fluid.NONE, entity));
@@ -54,7 +54,7 @@ public class DeathEmitter extends AbstractEmitter {
          entity.level()
             .addParticle(new PuddleParticleEffect(this.goopData.calculate(vars), Direction.UP), hitPos.x(), hitPos.y() + 0.01, hitPos.z(), 0.0, 0.0, 0.0);
       } else {
-         for (int i = 0; (float)i < this.count.calculate(vars); i++) {
+         for (int i = 0; (float)i < ccount; i++) {
             Vec3 pos = entity.position()
                .add(
                   new Vec3(0.0, 0.0, 0.0)

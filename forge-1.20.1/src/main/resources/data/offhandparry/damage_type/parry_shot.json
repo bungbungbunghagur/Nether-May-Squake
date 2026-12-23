@@ -1,0 +1,6 @@
+{
+	"message_id": "offhandparry.parry_shot",
+	"exhaustion": 0.1,
+	"scaling": "never",
+	"effects": "hurt"
+}

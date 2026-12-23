@@ -1,0 +1,97 @@
+{
+  "dash": {
+    "sounds": [
+      "ultramovement:dash"
+    ]
+  },
+  "jump": {
+    "sounds": [
+      "ultramovement:jump"
+    ]
+  },
+  "wall_jump": {
+    "sounds": [
+      "ultramovement:wall_jump"
+    ]
+  },
+  "wall_jump_max": {
+    "sounds": [
+      "ultramovement:wall_jump_max"
+    ]
+  },
+  "slide_loop": {
+    "sounds": [
+      "ultramovement:slide_loop"
+    ]
+  },
+  "slide_end": {
+    "sounds": [
+      "ultramovement:slide_end"
+    ]
+  },
+  "wall_slide_loop": {
+    "sounds": [
+      "ultramovement:wall_slide_loop"
+    ]
+  },
+  "slam_air": {
+    "sounds": [
+      "ultramovement:slam_air"
+    ]
+  },
+  "slam_land": {
+    "sounds": [
+      "ultramovement:slam_land"
+    ]
+  },
+  "landing": {
+    "sounds": [
+      "ultramovement:landing"
+    ]
+  },
+  "long_jump": {
+    "sounds": [
+      "ultramovement:long_jump"
+    ]
+  },
+  "out_of_dash": {
+    "sounds": [
+      "ultramovement:out_of_dash"
+    ]
+  },
+  "hp_get": {
+    "sounds": [
+      "ultramovement:hp_get"
+    ]
+  },
+  "hurt": {
+    "sounds": [
+      "ultramovement:hurt"
+    ]
+  },
+  "robot_jump": {
+    "sounds": [
+      "ultramovement:robot_jump"
+    ]
+  },
+  "jarmo_jump": {
+    "sounds": [
+      "ultramovement:jarmo_jump"
+    ]
+  },
+  "dash_refill_1": {
+    "sounds": [
+      "ultramovement:dash_refill_1"
+    ]
+  },
+  "dash_refill_2": {
+    "sounds": [
+      "ultramovement:dash_refill_2"
+    ]
+  },
+  "dash_refill_3": {
+    "sounds": [
+      "ultramovement:dash_refill_3"
+    ]
+  }
+}

@@ -4,7 +4,7 @@
 	"config.nethermaysquake.category.whiplash": "Whiplash",
 	"config.nethermaysquake.category.belowland": "Belowland",
 	"config.nethermaysquake.belowland.primeBosses": "Ultrakill Prime boss fights",
-	"config.nethermaysquake.belowland.primeBosses.tooltip": "On: Ethan Prime and Pheely Prime replace Belowland's fights, the /BelowPrimes reset command works, and Tomas keeps his one-hit kill. Off: vanilla Belowland fights, with Ethan and Pheely at 550 HP and 1.5x damage, and Tomas unmodified. Off by default. Only shown when Belowland is installed.",
+	"config.nethermaysquake.belowland.primeBosses.tooltip": "On: Ethan Prime and Pheely Prime replace Belowland's fights, the /BelowPrimes reset command works, and Tomas keeps his one-hit kill. Off: vanilla Belowland fights, with Ethan and Pheely at 550 HP and 1.5x damage, and Tomas unmodified. On by default. Only shown when Belowland is installed.",
 	"config.nethermaysquake.category.movement": "Movement",
 	"config.nethermaysquake.category.dash": "Dash",
 	"config.nethermaysquake.category.slide": "Slide",

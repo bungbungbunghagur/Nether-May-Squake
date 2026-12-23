@@ -23,6 +23,8 @@
   "ultramovement.config.movement.cap.tooltip": "On by default. No movement of yours goes faster than the cap below: not walking, a dash, a slide, a slam-fed slide or a launched jump.",
   "ultramovement.config.movement.cap.speed": "Speed cap (blocks per second)",
   "ultramovement.config.movement.cap.speed.tooltip": "The limit while the cap is on. 20 is about a dash, 40 is a slide.",
+  "ultramovement.config.movement.headRoll": "Head rolling",
+  "ultramovement.config.movement.headRoll.tooltip": "Roll the camera slightly when you move sideways, the way your head tilts with a strafe. On by default.",
 
   "ultramovement.config.dash.enabled": "Enable dash",
   "ultramovement.config.dash.enabled.tooltip": "Dash in the direction you are moving, or the way you are facing.",
@@ -87,6 +89,8 @@
   "ultramovement.config.survival.blood": "Enable blood healing",
   "ultramovement.config.survival.blood.tooltip": "Punch, shockwave, slam and whiplash hits at close range heal you by the ULTRAKILL blood table.",
   "ultramovement.config.survival.blood.radius": "Blood heal radius (from the mob)",
+  "ultramovement.config.survival.blood.intensity": "Blood intensity",
+  "ultramovement.config.survival.blood.intensity.tooltip": "How much blood splatter is drawn. 0 turns blood off, 50 is normal, and 100 is excessive. High values spawn many particles and can cause lag.",
 
   "ultramovement.config.sounds.enabled": "Enable movement sounds",
   "ultramovement.config.sounds.robot": "Robot jump sound",

@@ -1,5 +1,6 @@
 package com.nethermaysquake.goop.client.emitter;
 
+import com.nethermaysquake.config.MovementConfig;
 import com.nethermaysquake.goop.Goop;
 import com.google.common.collect.ArrayListMultimap;
 import com.google.common.collect.ImmutableMap;
@@ -27,6 +28,7 @@ import net.minecraft.util.profiling.ProfilerFiller;
 import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 
 /** Loads and runs the data-driven Goop emitters ({@code goop_emitters/*.json}). */
 public class EmitterManager extends SimplePreparableReloadListener<Map<ResourceLocation, AbstractEmitter>> {
@@ -63,10 +65,20 @@ public class EmitterManager extends SimplePreparableReloadListener<Map<ResourceL
       }
    }
 
-   public static void onDamage(LivingEntity entity, Holder<DamageType> damageType, float amount) {
-      if (damageType == null) {
-         return;
-      }
+   	/** Blood particle count multiplier: 0 at intensity 0, 1 at 50, 2 at 100. */
+	public static float bloodMultiplier() {
+		return MovementConfig.get().bloodIntensity / 50.0F;
+	}
+
+	public static boolean bloodOff() {
+		return MovementConfig.get().bloodIntensity <= 0;
+	}
+
+	   	public static void onDamage(LivingEntity entity, Holder<DamageType> damageType, float amount) {
+		// Players never bleed: the blood effects belong to mobs only.
+		if (entity instanceof Player || damageType == null || bloodOff()) {
+			return;
+		}
       for (AbstractEmitter i : emittersByType.get(EmitterType.DAMAGE)) {
          if (!matchesAnyEntityType(i.targets, BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()))) {
             continue;
@@ -83,10 +95,10 @@ public class EmitterManager extends SimplePreparableReloadListener<Map<ResourceL
       }
    }
 
-   public static void onDeath(LivingEntity entity, Holder<DamageType> damageType) {
-      if (damageType == null) {
-         return;
-      }
+   	public static void onDeath(LivingEntity entity, Holder<DamageType> damageType) {
+		if (entity instanceof Player || damageType == null || bloodOff()) {
+			return;
+		}
       for (AbstractEmitter i : emittersByType.get(EmitterType.DEATH)) {
          if (!matchesAnyEntityType(i.targets, BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()))) {
             continue;
@@ -101,8 +113,11 @@ public class EmitterManager extends SimplePreparableReloadListener<Map<ResourceL
       }
    }
 
-   public static void onLand(LivingEntity entity, float fallHeight) {
-      for (AbstractEmitter i : emittersByType.get(EmitterType.LANDING)) {
+   	public static void onLand(LivingEntity entity, float fallHeight) {
+		if (entity instanceof Player || bloodOff()) {
+			return;
+		}
+		for (AbstractEmitter i : emittersByType.get(EmitterType.LANDING)) {
          if (!matchesAnyEntityType(i.targets, BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()))) {
             continue;
          }

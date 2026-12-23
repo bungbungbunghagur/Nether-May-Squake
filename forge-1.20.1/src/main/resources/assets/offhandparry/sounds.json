@@ -1,0 +1,404 @@
+{
+	"parry": {
+		"subtitle": "subtitles.offhandparry.parry",
+		"sounds": [
+			{
+				"name": "offhandparry:parry",
+				"volume": 1.0
+			}
+		]
+	},
+	"punch": {
+		"sounds": [
+			{
+				"name": "offhandparry:punch_miss",
+				"volume": 0.8
+			}
+		]
+	},
+	"punch_mob": {
+		"subtitle": "subtitles.offhandparry.punch_mob",
+		"sounds": [
+			{
+				"name": "offhandparry:punch_mob",
+				"volume": 1.0
+			}
+		]
+	},
+	"block_punch_feedbacker": {
+		"subtitle": "subtitles.offhandparry.block_punch_feedbacker",
+		"sounds": [
+			{
+				"name": "offhandparry:block_punch_feedbacker",
+				"volume": 1.0
+			}
+		]
+	},
+	"knuckle_mob_hit": {
+		"subtitle": "subtitles.offhandparry.knuckle_mob_hit",
+		"sounds": [
+			{
+				"name": "offhandparry:knuckle_mob_hit",
+				"volume": 1.0
+			}
+		]
+	},
+	"block_punch_knuckleblaster": {
+		"subtitle": "subtitles.offhandparry.block_punch_knuckleblaster",
+		"sounds": [
+			{
+				"name": "offhandparry:block_punch_knuckleblaster",
+				"volume": 1.0
+			}
+		]
+	},
+	"whiplash_clink": {
+		"subtitle": "subtitles.offhandparry.whiplash_clink",
+		"sounds": [
+			{
+				"name": "offhandparry:whiplash_clink",
+				"volume": 1.0
+			}
+		]
+	},
+	"blue_flash": {
+		"subtitle": "subtitles.offhandparry.blue_flash",
+		"sounds": [
+			{
+				"name": "offhandparry:blue_flash",
+				"volume": 1.0
+			}
+		]
+	},
+	"indicator": {
+		"subtitle": "subtitles.offhandparry.indicator",
+		"sounds": [
+			{
+				"name": "offhandparry:indicator",
+				"volume": 0.8
+			}
+		]
+	},
+	"knuckle_punch": {
+		"subtitle": "subtitles.offhandparry.knuckle_punch",
+		"sounds": [
+			{
+				"name": "offhandparry:knuckle_punch",
+				"volume": 1.0
+			}
+		]
+	},
+	"knuckle_reload": {
+		"subtitle": "subtitles.offhandparry.knuckle_reload",
+		"sounds": [
+			{
+				"name": "offhandparry:knuckle_reload",
+				"volume": 1.0
+			}
+		]
+	},
+	"knuckle_blast": {
+		"subtitle": "subtitles.offhandparry.knuckle_blast",
+		"sounds": [
+			{
+				"name": "offhandparry:knuckle_blast",
+				"volume": 1.0
+			}
+		]
+	},
+	"whiplash_throw": {
+		"subtitle": "subtitles.offhandparry.whiplash_throw",
+		"sounds": [
+			{
+				"name": "offhandparry:whiplash_throw",
+				"volume": 0.8
+			}
+		]
+	},
+	"whiplash_whoosh": {
+		"subtitle": "subtitles.offhandparry.whiplash_whoosh",
+		"sounds": [
+			{
+				"name": "offhandparry:whiplash_whoosh",
+				"volume": 0.8
+			}
+		]
+	},
+	"whiplash_catch": {
+		"subtitle": "subtitles.offhandparry.whiplash_catch",
+		"sounds": [
+			{
+				"name": "offhandparry:whiplash_catch",
+				"volume": 1.0
+			}
+		]
+	},
+	"whiplash_pull": {
+		"subtitle": "subtitles.offhandparry.whiplash_pull",
+		"sounds": [
+			{
+				"name": "offhandparry:whiplash_pull",
+				"volume": 0.9
+			}
+		]
+	},
+	"ethan_prime_intro": {
+		"subtitle": "subtitles.offhandparry.ethan_prime_intro",
+		"sounds": [
+			{
+				"name": "offhandparry:ethan_prime_intro",
+				"volume": 1.0,
+				"stream": true
+			}
+		]
+	},
+	"ethan_prime_fight": {
+		"subtitle": "subtitles.offhandparry.ethan_prime_fight",
+		"sounds": [
+			{
+				"name": "offhandparry:ethan_prime_fight",
+				"volume": 1.0,
+				"stream": true
+			}
+		]
+	},
+	"ethan_prime_scream": {
+		"subtitle": "subtitles.offhandparry.ethan_prime_scream",
+		"sounds": [
+			{
+				"name": "offhandparry:ethan_prime_scream",
+				"volume": 1.0,
+				"stream": true
+			}
+		]
+	},
+	"ethan_prime_intro_vocals": {
+		"sounds": [
+			{
+				"name": "offhandparry:ethan_prime_intro_vocals",
+				"volume": 1.0,
+				"stream": true
+			}
+		]
+	},
+	"ethan_prime_outro": {
+		"sounds": [
+			{
+				"name": "offhandparry:ethan_prime_outro",
+				"volume": 1.0,
+				"stream": true
+			}
+		]
+	},
+	"ethan_voice_thy_end": {
+		"sounds": [
+			{
+				"name": "offhandparry:ethan_voice_thy_end_1",
+				"volume": 1.0
+			},
+			{
+				"name": "offhandparry:ethan_voice_thy_end_2",
+				"volume": 1.0
+			}
+		]
+	},
+	"ethan_voice_prepare": {
+		"sounds": [
+			{
+				"name": "offhandparry:ethan_voice_prepare_1",
+				"volume": 1.0
+			},
+			{
+				"name": "offhandparry:ethan_voice_prepare_2",
+				"volume": 1.0
+			}
+		]
+	},
+	"ethan_voice_judgement": {
+		"sounds": [
+			{
+				"name": "offhandparry:ethan_voice_judgement_1",
+				"volume": 1.0
+			},
+			{
+				"name": "offhandparry:ethan_voice_judgement_2",
+				"volume": 1.0
+			}
+		]
+	},
+	"ethan_voice_die": {
+		"sounds": [
+			{
+				"name": "offhandparry:ethan_voice_die_1",
+				"volume": 1.0
+			},
+			{
+				"name": "offhandparry:ethan_voice_die_2",
+				"volume": 1.0
+			}
+		]
+	},
+	"ethan_voice_crush": {
+		"sounds": [
+			{
+				"name": "offhandparry:ethan_voice_crush_1",
+				"volume": 1.0
+			}
+		]
+	},
+	"ethan_voice_useless": {
+		"sounds": [
+			{
+				"name": "offhandparry:ethan_voice_useless",
+				"volume": 1.0
+			}
+		]
+	},
+	"ethan_voice_weak": {
+		"sounds": [
+			{
+				"name": "offhandparry:ethan_voice_weak",
+				"volume": 1.0
+			}
+		]
+	},
+	"ethan_voice_hurt": {
+		"sounds": [
+			{
+				"name": "offhandparry:ethan_voice_hurt_1",
+				"volume": 1.0
+			},
+			{
+				"name": "offhandparry:ethan_voice_hurt_2",
+				"volume": 1.0
+			}
+		]
+	},
+	"pheely_prime_intro": {
+		"subtitle": "subtitles.offhandparry.pheely_prime_intro",
+		"sounds": [
+			{
+				"name": "offhandparry:pheely_prime_intro",
+				"volume": 1.0,
+				"stream": true
+			}
+		]
+	},
+	"pheely_prime_fight": {
+		"subtitle": "subtitles.offhandparry.pheely_prime_fight",
+		"sounds": [
+			{
+				"name": "offhandparry:pheely_prime_fight",
+				"volume": 1.0,
+				"stream": true
+			}
+		]
+	},
+	"pheely_prime_intro_vocals": {
+		"sounds": [
+			{
+				"name": "offhandparry:pheely_prime_intro_vocals",
+				"volume": 1.0,
+				"stream": true
+			}
+		]
+	},
+	"pheely_prime_this_prison": {
+		"sounds": [
+			{
+				"name": "offhandparry:pheely_prime_this_prison",
+				"volume": 1.0
+			}
+		]
+	},
+	"pheely_prime_outro_vocals": {
+		"sounds": [
+			{
+				"name": "offhandparry:pheely_prime_outro_vocals",
+				"volume": 1.0,
+				"stream": true
+			}
+		]
+	},
+	"pheely_prime_laugh": {
+		"sounds": [
+			{
+				"name": "offhandparry:pheely_prime_laugh",
+				"volume": 1.0,
+				"stream": true
+			}
+		]
+	},
+	"pheely_voice_you_cant_escape": {
+		"sounds": [
+			{
+				"name": "offhandparry:pheely_voice_you_cant_escape_1",
+				"volume": 1.0
+			},
+			{
+				"name": "offhandparry:pheely_voice_you_cant_escape_2",
+				"volume": 1.0
+			}
+		]
+	},
+	"pheely_voice_destroy": {
+		"sounds": [
+			{
+				"name": "offhandparry:pheely_voice_destroy_1",
+				"volume": 1.0
+			},
+			{
+				"name": "offhandparry:pheely_voice_destroy_2",
+				"volume": 1.0
+			}
+		]
+	},
+	"pheely_voice_be_gone": {
+		"sounds": [
+			{
+				"name": "offhandparry:pheely_voice_be_gone_1",
+				"volume": 1.0
+			},
+			{
+				"name": "offhandparry:pheely_voice_be_gone_2",
+				"volume": 1.0
+			}
+		]
+	},
+	"pheely_voice_this_will_hurt": {
+		"sounds": [
+			{
+				"name": "offhandparry:pheely_voice_this_will_hurt",
+				"volume": 1.0
+			}
+		]
+	},
+	"pheely_voice_nice_try": {
+		"sounds": [
+			{
+				"name": "offhandparry:pheely_voice_nice_try_1",
+				"volume": 1.0
+			},
+			{
+				"name": "offhandparry:pheely_voice_nice_try_2",
+				"volume": 1.0
+			}
+		]
+	},
+	"pheely_voice_yes_that_sit": {
+		"sounds": [
+			{
+				"name": "offhandparry:pheely_voice_yes_that_sit",
+				"volume": 1.0
+			}
+		]
+	},
+	"pheely_voice_keep_them_coming": {
+		"sounds": [
+			{
+				"name": "offhandparry:pheely_voice_keep_them_coming",
+				"volume": 1.0
+			}
+		]
+	}
+}

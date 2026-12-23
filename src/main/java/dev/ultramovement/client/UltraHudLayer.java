@@ -36,6 +36,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
@@ -159,15 +160,19 @@ public final class UltraHudLayer implements LayeredDraw.Layer {
         if (!config.ultrakillHud) {
             return;
         }
+        // The event projection carries vanilla's view bobbing and hurt shake: remove the bob so
+        // the HUD stays still while the arm bounces with the walk.
+        Matrix4f projection = withoutViewBob(new Matrix4f(event.getProjectionMatrix()), minecraft,
+                event.getCamera().getPartialTickTime());
         updateInertia(event.getModelViewMatrix(), player);
         if (config.hudAlwaysOnTop) {
-            SNAPSHOT_PROJECTION.set(event.getProjectionMatrix());
+            SNAPSHOT_PROJECTION.set(projection);
             SNAPSHOT_VIEW.set(event.getModelViewMatrix());
             snapshotValid = true;
             return;
         }
         snapshotValid = false;
-        render3D(event.getProjectionMatrix(), event.getModelViewMatrix(), minecraft, player, config);
+        render3D(projection, event.getModelViewMatrix(), minecraft, player, config);
     }
 
     /** Draws the HUD in the GUI pass, after the first-person hands have been drawn. */
@@ -186,6 +191,25 @@ public final class UltraHudLayer implements LayeredDraw.Layer {
             return;
         }
         render3D(SNAPSHOT_PROJECTION, SNAPSHOT_VIEW, minecraft, player, config);
+    }
+
+    /**
+     * Removes vanilla's view bobbing from the projection matrix so the HUD does not bounce
+     * together with the first-person arm while walking.
+     */
+    private static Matrix4f withoutViewBob(Matrix4f projection, Minecraft minecraft, float partialTick) {
+        if (!minecraft.options.bobView().get() || !(minecraft.getCameraEntity() instanceof Player player)) {
+            return projection;
+        }
+        float f = player.walkDist - player.walkDistO;
+        float f1 = -(player.walkDist + f * partialTick);
+        float f2 = Mth.lerp(partialTick, player.oBob, player.bob);
+        PoseStack bob = new PoseStack();
+        bob.translate(Mth.sin(f1 * (float) Math.PI) * f2 * 0.5F,
+                -Math.abs(Mth.cos(f1 * (float) Math.PI) * f2), 0.0F);
+        bob.mulPose(Axis.ZP.rotationDegrees(Mth.sin(f1 * (float) Math.PI) * f2 * 3.0F));
+        bob.mulPose(Axis.XP.rotationDegrees(Math.abs(Mth.cos(f1 * (float) Math.PI - 0.2F) * f2) * 5.0F));
+        return projection.mul(bob.last().pose().invert());
     }
 
     /**
@@ -343,7 +367,7 @@ public final class UltraHudLayer implements LayeredDraw.Layer {
 
         // One big icon that changes to the item the player is holding.
         if (!held.isEmpty()) {
-            renderItem(minecraft, player, held, heldX, heldY, HELD_ICON_SIZE, buffers);
+            renderItem(minecraft, player, held, heldX, heldY, HELD_ICON_SIZE, panel.last().pose(), scale, buffers);
         }
 
         // Texts: health percentage inside the health bar, held item count and speedometer.
@@ -458,24 +482,38 @@ public final class UltraHudLayer implements LayeredDraw.Layer {
                 .setNormal(0.0F, 0.0F, 1.0F);
     }
 
-    /** Renders one item upright at the given pixel size, using GUI item lights. */
+    /**
+     * Renders one item upright at the given pixel size, using GUI item lights. The icon faces the
+     * screen instead of lying on the tilted panel: a quad on the tilted plane turns away from the
+     * GUI lights and comes out dark, as if it sat behind the translucent panel.
+     */
     private static void renderItem(Minecraft minecraft, LocalPlayer player, ItemStack stack, float x, float y,
-            float size, MultiBufferSource.BufferSource buffers) {
+            float size, Matrix4f panelPose, float panelScale, MultiBufferSource.BufferSource buffers) {
         ItemRenderer itemRenderer = minecraft.getItemRenderer();
         BakedModel model = itemRenderer.getModel(stack, player.level(), player, 0);
-        PoseStack pose = new PoseStack();
-        pose.translate(x + size / 2.0F, y + size / 2.0F, 0.0F);
-        pose.scale(size, -size, size);
+        Vector3f center = panelPose.transformPosition(new Vector3f(x + size / 2.0F, y + size / 2.0F, 0.0F));
+        // The bound model-view is the tilted panel, so swap it for a screen-parallel matrix while
+        // this one item is drawn, then put the panel back.
+        Matrix4f itemMatrix = new Matrix4f().translate(center.x, center.y, center.z)
+                .scale(panelScale, -panelScale, panelScale)
+                .scale(size, -size, size);
+        Matrix4fStack modelView = RenderSystem.getModelViewStack();
+        modelView.pushMatrix();
+        modelView.identity();
+        modelView.mul(itemMatrix);
+        RenderSystem.applyModelViewMatrix();
         boolean flat = !model.usesBlockLight();
         if (flat) {
             Lighting.setupForFlatItems();
         }
-        itemRenderer.render(stack, ItemDisplayContext.GUI, false, pose, buffers, LightTexture.FULL_BRIGHT,
-                OverlayTexture.NO_OVERLAY, model);
+        itemRenderer.render(stack, ItemDisplayContext.GUI, false, new PoseStack(), buffers,
+                LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, model);
         buffers.endBatch();
         if (flat) {
             Lighting.setupFor3DItems();
         }
+        modelView.popMatrix();
+        RenderSystem.applyModelViewMatrix();
     }
 
     private static void drawText(MultiBufferSource buffers, Font font, String text, float x, float y,
